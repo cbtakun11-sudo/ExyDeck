@@ -3,12 +3,54 @@
 #include <sys/mman.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <unistd.h>
+#if defined(__aarch64__)
+#include <setjmp.h>
+#include <signal.h>
+
+// Test whether ARM64 load/store-exclusive (LDAXR/STLXR) works on a placed GPU mapping.
+// Non-cacheable / write-combined mappings (MT_NORMAL_NC, e.g. sgpu on Exynos/RADV or non-coherent kbase on PanVK)
+// either trap with SIGBUS (BUS_OBJERR, Cortex-A55/A76/A78) or fail STLXR forever (Cortex-A520/A720).
+static __thread sigjmp_buf g_peanuts_excl_jmp;
+static __thread volatile sig_atomic_t g_peanuts_excl_guard;
+static void peanuts_excl_sigbus(int sig) {
+    (void)sig;
+    if (g_peanuts_excl_guard) siglongjmp(g_peanuts_excl_jmp, 1);
+    _exit(128 + SIGBUS);
+}
+static int peanuts_probe_exclusive_word(volatile uint32_t *p) {
+    struct sigaction sa = {0}, prev = {0};
+    sa.sa_handler = peanuts_excl_sigbus;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGBUS, &sa, &prev)) return 1;
+    int ok = 0;
+    g_peanuts_excl_guard = 1;
+    if (!sigsetjmp(g_peanuts_excl_jmp, 1)) {
+        uint32_t before = *p, tmp = 0, st = 1;
+        for (int i = 0; i < 32 && st; i++) {
+            __asm__ volatile(
+                "ldaxr %w0, [%2]\n"
+                "add %w0, %w0, #1\n"
+                "stlxr %w1, %w0, [%2]\n"
+                : "=&r"(tmp), "=&r"(st)
+                : "r"(p)
+                : "memory");
+        }
+        ok = (st == 0 && *p == before + 1);
+    }
+    g_peanuts_excl_guard = 0;
+    sigaction(SIGBUS, &prev, NULL);
+    return ok;
+}
+#else
+static int peanuts_probe_exclusive_word(volatile uint32_t *p) { (void)p; return 1; }
+#endif
 
 // vka_fd_alias.h supplies the guest buffer's usage flags. The caller enables placed maps when advertised.
-static int peanuts_placed_probe(vka_fns *f, VkDevice dev, uint32_t type, int bda, size_t align, char *why, size_t whyn) {
+static int peanuts_placed_probe_excl(vka_fns *f, VkDevice dev, uint32_t type, int bda, size_t align, int *excl_out, char *why, size_t whyn) {
     VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE;
     void *reservation = MAP_FAILED, *mapped = NULL; size_t reserved = 0;
-    int ok = 0, placed = 0; VkResult r = VK_ERROR_FEATURE_NOT_PRESENT; const char *phase = "entry points";
+    int ok = 0, placed = 0, excl = 1; VkResult r = VK_ERROR_FEATURE_NOT_PRESENT; const char *phase = "entry points";
     if (!f->vkMapMemory2KHR || !f->vkUnmapMemory2KHR || type == UINT32_MAX) goto done;
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 65536, .usage = vka_guest_usage(bda), .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
     phase = "create buffer"; if ((r = f->vkCreateBuffer(dev, &bi, NULL, &buf))) goto done;
@@ -20,7 +62,7 @@ static int peanuts_placed_probe(vka_fns *f, VkDevice dev, uint32_t type, int bda
     phase = "bind buffer"; if ((r = f->vkBindBufferMemory(dev, buf, mem, 0))) goto done;
     phase = "initial map"; if ((r = f->vkMapMemory(dev, mem, 0, VK_WHOLE_SIZE, 0, &mapped)) || !mapped) goto done;
     volatile uint32_t *w = mapped; size_t last = (size_t)mr.size / sizeof *w - 1;
-    w[0] = 0x5eed1234; w[last] = 0xc0ffee00;
+    w[0] = 0x5eed1234; w[1] = 0x10203040; w[last] = 0xc0ffee00;
     f->vkUnmapMemory(dev, mem); mapped = NULL;
     if (align < 4096) align = 4096;
     reserved = (size_t)mr.size + align;
@@ -34,6 +76,7 @@ static int peanuts_placed_probe(vka_fns *f, VkDevice dev, uint32_t type, int bda
     phase = "exact address"; if (mapped != (void *)at) goto done;
     w = mapped;
     phase = "preserved bytes"; if (w[0] != 0x5eed1234 || w[last] != 0xc0ffee00) goto done;
+    if (excl_out) excl = peanuts_probe_exclusive_word(&w[1]);
     w[0] = 0xc0ffee00; w[last] = 0x5eed1234;
     VkMemoryUnmapInfoKHR ui = {VK_STRUCTURE_TYPE_MEMORY_UNMAP_INFO_KHR, .memory = mem};
     phase = "placed unmap"; if ((r = f->vkUnmapMemory2KHR(dev, &ui))) goto done;
@@ -41,6 +84,7 @@ static int peanuts_placed_probe(vka_fns *f, VkDevice dev, uint32_t type, int bda
     phase = "readback map"; if ((r = f->vkMapMemory(dev, mem, 0, VK_WHOLE_SIZE, 0, &mapped)) || !mapped) goto done;
     w = mapped; phase = "readback bytes"; ok = w[0] == 0xc0ffee00 && w[last] == 0x5eed1234;
 done:
+    if (excl_out) *excl_out = ok ? excl : 0;
     if (mapped) {
         if (placed) { VkMemoryUnmapInfoKHR ui = {VK_STRUCTURE_TYPE_MEMORY_UNMAP_INFO_KHR, .memory = mem}; f->vkUnmapMemory2KHR(dev, &ui); }
         else f->vkUnmapMemory(dev, mem);
@@ -50,4 +94,8 @@ done:
     if (reservation != MAP_FAILED) munmap(reservation, reserved);
     snprintf(why, whyn, "%s guest-buffer map/remap (%s, %d)", ok ? "passed" : "failed", phase, r);
     return ok;
+}
+
+static int peanuts_placed_probe(vka_fns *f, VkDevice dev, uint32_t type, int bda, size_t align, char *why, size_t whyn) {
+    return peanuts_placed_probe_excl(f, dev, type, bda, align, NULL, why, whyn);
 }

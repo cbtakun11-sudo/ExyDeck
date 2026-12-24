@@ -1331,7 +1331,7 @@ static int chunks_walk(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max) {
 // so a granule no buffer or texture lies in is one the GPU is never sent to. A range given to the GPU across a granule placed earlier and one placed now lies in two
 // segments, and lookups over the whole range would fail there (vka_addr: index buffers, indirect arguments, storage buffers): the segments are joined into one at the
 // replay's next submission (Joining parts, below)
-typedef struct { uintptr_t mem; uint64_t size; seglist segs; int lazy, part; uint64_t id, pbytes; uint32_t nparts, nspan; uint64_t *gmap; } pool_ent;   // gmap: a pool placed by parts, one bit a granule placed (under g_pmu)   // lazy: 1 not (wholly) placed yet, 2 being placed (mtl_pool_need); part: placed by parts (pbytes placed so far, in nparts placements); id: unique (two pools may share a start)
+typedef struct { uintptr_t mem; uint64_t size; seglist segs; int lazy, part; uint64_t id, pbytes; uint32_t nparts, nspan; uint64_t *gmap; uint64_t gran; } pool_ent;   // gmap: a pool placed by parts, one bit a granule placed (under g_pmu)   // lazy: 1 not (wholly) placed yet, 2 being placed (mtl_pool_need); part: placed by parts (pbytes placed so far, in nparts placements); id: unique (two pools may share a start); gran: granule size for gmap
 static pool_ent *g_pool; static int g_npool, g_poolcap;
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_lzcv = PTHREAD_COND_INITIALIZER;   // g_lzcv: a placement by mtl_pool_need ended
 static _Atomic int g_nlazy; static uint64_t g_lazy_bytes, g_pool_id;   // pools not (wholly) placed yet and their bytes not placed (g_lazy_bytes, g_pool_id under g_pmu)
@@ -1373,28 +1373,35 @@ static void placed_line(uint64_t tot) {
     VLOG("%.2f GiB of memory pools is placed Vulkan memory (%d pools whole, %d by parts; %d pools, %.2f GiB not placed: no GPU address taken in them yet)", tot / 1073741824.0, n - nl, np, nl, lb / 1073741824.0);
 }
 static void maps_start(void);
-void mtl_pool_add(const void *mem, uint64_t size) {
+void mtl_pool_add_flags(const void *mem, uint64_t size, uint32_t flags) {
     vka_init(); swap_hooks(); maps_start();
-    int placed = 0, lazy = 0, part = 0; uint64_t t0 = mono_ns(); seglist l = {0};
-    if (can_place(size)) { lazy = 1; part = vkp_by_parts(size, part_min(), part_gran()); }
+    int placed = 0, lazy = 0, part = 0, big_part = 0; uint64_t gran = 0; uint64_t t0 = mono_ns(); seglist l = {0};
+    int cpu_no_access = (flags & 0x1u) != 0;   // NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS
+    if (can_place(size)) {
+        lazy = 1;
+        big_part = vkp_by_parts(size, part_min(), part_gran());
+        if (V.placed_no_excl && !cpu_no_access && size >= 2 * (uint64_t)pg_align()) { part = 1; gran = pg_align(); }
+        else if (big_part) { part = 1; gran = part_gran(); }
+    }
     else placed = vka_addr((uintptr_t)mem, size, NULL, NULL, NULL);   // the selftest's mapped allocation
     pthread_mutex_lock(&g_pmu);
     if (g_npool == g_poolcap) { g_poolcap = g_poolcap ? g_poolcap * 2 : 64; g_pool = realloc(g_pool, (size_t)g_poolcap * sizeof *g_pool); }
-    g_pool[g_npool++] = (pool_ent){(uintptr_t)mem, size, l, lazy, part, ++g_pool_id, 0, 0, 0, part ? calloc((size_t)(size / part_gran() / 64 + 1), 8) : NULL};
+    g_pool[g_npool++] = (pool_ent){(uintptr_t)mem, size, l, lazy, part, ++g_pool_id, 0, 0, 0, part ? calloc((size_t)((size + gran - 1) / gran / 64 + 1), 8) : NULL, gran};
     if (lazy) { atomic_fetch_add(&g_nlazy, 1); g_lazy_bytes += size; atomic_fetch_add(&g_lzgen, 1); }
     static int nlog; int first = nlog++ < 8;
     pthread_mutex_unlock(&g_pmu);
     if (lazy) {
         static _Atomic int once, oncep;
         if (!atomic_exchange(&once, 1)) VLOG("memory pool %p+%#llx: placed when the GPU is first given an address in it", mem, (unsigned long long)size);
-        if (part && !atomic_exchange(&oncep, 1)) VLOG("memory pool %p+%#llx: placed by parts of %llu MiB, those the GPU is given an address in (pools of %llu MiB and more; DM_VK_PLACE_PART_MB)",
-                                                      mem, (unsigned long long)size, (unsigned long long)(part_gran() >> 20), (unsigned long long)(part_min() >> 20));
+        if (big_part && !atomic_exchange(&oncep, 1)) VLOG("memory pool %p+%#llx: placed by parts of %llu MiB, those the GPU is given an address in (pools of %llu MiB and more; DM_VK_PLACE_PART_MB)",
+                                                          mem, (unsigned long long)size, (unsigned long long)(part_gran() >> 20), (unsigned long long)(part_min() >> 20));
         return;
     }
     VkDeviceAddress bda = 0; vka_addr((uintptr_t)mem, 1, NULL, NULL, &bda);
     if (!placed) { static _Atomic int nred; if (size && atomic_fetch_add(&nred, 1) < 8) VRED("memory pool %p+%#llx is not in placed memory: the GPU does not see it", mem, (unsigned long long)size); }
     else if (first) VLOG("memory pool %p+%#llx placed at device address %#llx (%.1f ms)", mem, (unsigned long long)size, (unsigned long long)bda, (mono_ns() - t0) / 1e6);
 }
+void mtl_pool_add(const void *mem, uint64_t size) { mtl_pool_add_flags(mem, size, 0); }
 // The GPU is given [addr, addr+len) (why: by what): every pool not placed yet that overlaps it is placed now, whole (its other addresses follow from this one), or, for a
 // pool placed by parts, the granules [addr, addr+len) touches. Returns once they are placed, also when another thread is placing one of them
 // Ranges a thread asked for with nothing left to place (no pool not placed yet overlaps them, or the parts they touch are placed), while g_lzgen stands (direct-mapped by
@@ -1406,14 +1413,14 @@ _Static_assert(NNEG == 1 << (64 - 54), "pool_need hashes into the top 10 bits");
 // [a, e) of pool p (placed by parts) lies in granules all placed already: nothing to place, and no wait for a placement of another part (caller holds g_pmu)
 static int parts_placed(const pool_ent *p, uintptr_t a, uintptr_t e) {
     if (!p->gmap) return 0;
-    uint64_t g = part_gran(), s = a > p->mem ? a - p->mem : 0, t = (e < p->mem + p->size ? e : p->mem + p->size) - p->mem;
+    uint64_t g = p->gran ? p->gran : part_gran(), s = a > p->mem ? a - p->mem : 0, t = (e < p->mem + p->size ? e : p->mem + p->size) - p->mem;
     if (t <= s) return 1;
     for (uint64_t k = s / g; k <= (t - 1) / g; k++) if (!(p->gmap[k >> 6] >> (k & 63) & 1)) return 0;
     return 1;
 }
 static void parts_mark(pool_ent *p, uintptr_t lo, uintptr_t hi) {   // caller holds g_pmu
     if (!p->gmap || hi <= lo) return;
-    uint64_t g = part_gran();
+    uint64_t g = p->gran ? p->gran : part_gran();
     for (uint64_t k = (lo - p->mem) / g; k <= (hi - 1 - p->mem) / g; k++) p->gmap[k >> 6] |= 1ull << (k & 63);
 }
 // Joining parts. A range the GPU is given across a part placed earlier and one placed now lies in two segments (two VkDeviceMemory, two VkBuffers, device addresses
@@ -1573,7 +1580,31 @@ static void pool_need(const void *addr, uint64_t len, const char *why, int join)
         pool_ent pe = g_pool[k]; g_pool[k].lazy = 2;
         pthread_mutex_unlock(&g_pmu);
         uint64_t plo = pe.mem, phi = pe.mem + pe.size;
-        int whole = !(pe.part && vkp_part(pe.mem, pe.size, a, e, part_gran(), &plo, &phi));
+        uint64_t gran = pe.gran ? pe.gran : part_gran();
+        int whole = !(pe.part && vkp_part(pe.mem, pe.size, a, e, gran, &plo, &phi));
+        if (V.placed_no_excl && !whole) {
+            // Keep unrequested page 0 (such as C++ headers/mutexes in BOTW's tera::ImageResourceMgr / sead::ExpHeap)
+            // in normal anonymous RAM so ARM64 LDAXR/STLXR does not hit MT_NORMAL_NC placed GPU memory,
+            // while placing the rest of the pool contiguously to avoid segment splits and truncated SSBOs.
+            int tex_ask = !join || (why && strstr(why, "texture"));
+            uint64_t pg = part_gran(), pga = pg_align();
+            if (!vkp_by_parts(pe.size, part_min(), pg)) {
+                if (!tex_ask) {
+                    if (plo > pe.mem) plo = pe.mem + pga;
+                    phi = pe.mem + pe.size;
+                } else if (plo == pe.mem) {
+                    phi = pe.mem + pe.size;
+                }
+            } else if (!tex_ask) {
+                uint64_t s = plo - pe.mem, t = phi - pe.mem;
+                if (s >= pg) s -= s % pg;
+                else if (s > 0) s = pga;
+                t = t % pg ? t + (pg - t % pg) : t;
+                if (t > pe.size || t < s) t = pe.size;
+                plo = pe.mem + s; phi = pe.mem + t;
+            }
+            if (plo == pe.mem && phi == pe.mem + pe.size) whole = 1;
+        }
         seglist l = pe.segs; int lg = 0, span = 0, joinq = 0; uint64_t tot = 0, t0 = mono_ns(), mine = 0;   // (l: the parts it holds already)
         uintptr_t sa = a > pe.mem ? a : pe.mem, se = e < pe.mem + pe.size ? e : pe.mem + pe.size;   // the ask in the pool
         pthread_mutex_lock(&g_pl);
@@ -1596,14 +1627,15 @@ static void pool_need(const void *addr, uint64_t len, const char *why, int join)
         }
         if ((!whole || pe.part) && ndone < NDONE) done[ndone++] = pe.id;
         pthread_cond_broadcast(&g_lzcv);
-        static int nlog; int first = nlog++ < 8 || (whole && pe.pbytes);
+        static int nlog, nplog; int first = nlog++ < 8 || (whole && pe.pbytes);
+        int log_part = !whole && mine && (vkp_by_parts(pe.size, part_min(), part_gran()) ? (nparts <= 8 || !(nparts & 63)) : nplog++ < 8);
         pthread_mutex_unlock(&g_pmu);
         if (!placed) { static _Atomic int nred; if (atomic_fetch_add(&nred, 1) < 8) VRED("memory pool %#lx+%#llx is not in placed memory: the GPU does not see it", (unsigned long)pe.mem, (unsigned long long)pe.size); }
         else if (whole && pe.pbytes) VLOG("memory pool %#lx+%#llx placed whole after %u parts (%.0f MiB) when the GPU was given %#lx+%#lx (%s; %.1f ms): ranges across the parts' ends lie in two segments",
                                          (unsigned long)pe.mem, (unsigned long long)pe.size, nparts, pe.pbytes / 1048576.0, (unsigned long)a, (unsigned long)(e - a), why, (mono_ns() - t0) / 1e6);
         else if (whole && first) VLOG("memory pool %#lx+%#llx placed when the GPU was given %#lx+%#lx (%s; %.1f ms)", (unsigned long)pe.mem, (unsigned long long)pe.size, (unsigned long)a, (unsigned long)(e - a), why, (mono_ns() - t0) / 1e6);
-        else if (!whole && mine && (nparts <= 8 || !(nparts & 63)))
-            VLOG("memory pool %#lx+%#llx: part %u, %#llx+%#llx (%.0f MiB), placed when the GPU was given %#lx+%#lx (%s; %.1f ms; %.0f MiB of the pool placed)", (unsigned long)pe.mem, (unsigned long long)pe.size, nparts,
+        else if (log_part)
+            VLOG("memory pool %#lx+%#llx: part %u, %#llx+%#llx (%.2f MiB), placed when the GPU was given %#lx+%#lx (%s; %.1f ms; %.2f MiB of the pool placed)", (unsigned long)pe.mem, (unsigned long long)pe.size, nparts,
                  (unsigned long long)plo, (unsigned long long)(phi - plo), mine / 1048576.0, (unsigned long)a, (unsigned long)(e - a), why, (mono_ns() - t0) / 1e6, (pe.pbytes + mine) / 1048576.0);
         if (span && joinq && (nspan <= 4 || !(nspan & 63))) VLOG("memory pool %#lx+%#llx (placed by parts): the GPU is given %#lx+%#lx (%s) across two of its parts: they are joined into one at the replay's next submission (%u so far)",
                                                                (unsigned long)pe.mem, (unsigned long long)pe.size, (unsigned long)a, (unsigned long)(e - a), why, nspan);
@@ -1611,6 +1643,14 @@ static void pool_need(const void *addr, uint64_t len, const char *why, int join)
                                      (unsigned long)pe.mem, (unsigned long long)pe.size, (unsigned long)a, (unsigned long)(e - a), why, join_cap() ? "more than 32 joins waiting" : "DM_VK_PLACE_JOIN_MB=0"); }
         if (lg) placed_line(tot);
     }
+}
+void vka_mem_ensure_contig(uint64_t addr, uint64_t len, const char *why) {
+    if (!len || vka_addr(addr, len, NULL, NULL, NULL)) return;
+    mtl_pool_need((const void *)(uintptr_t)addr, len, why);
+    VkBuffer nb; VkDeviceSize no;
+    uint64_t run = vka_addr_run(addr, len, &nb, &no);
+    if (run && run < len && vka_addr_run(addr + run, 1, &nb, &no))
+        rjoin_queue((uintptr_t)addr, (uintptr_t)(addr + len), why);
 }
 // PEANUTS: 1 = a pool the game has not finalized overlaps [lo, hi) (the first found into *mem, *size); takes g_pmu
 static int pool_over(uintptr_t lo, uintptr_t hi, uintptr_t *mem, uint64_t *size) {

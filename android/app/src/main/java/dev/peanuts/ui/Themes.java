@@ -22,119 +22,81 @@ import dev.peanuts.PeanutsPrefs;
 public final class Themes {
     private Themes() {}
 
-    public static final String CLASSIC = "classic", BLACK = "black", AURORA = "aurora", CONTOURS = "contours", HORIZON = "horizon", PAPER = "paper",
+    public static final String EXYDECK = "exydeck", EXYDECK_DARK = "exydeck_dark",
+            CLASSIC = "classic", BLACK = "black", AURORA = "aurora", CONTOURS = "contours", HORIZON = "horizon", PAPER = "paper",
             MONO = "mono", FROST = "frost", IRIDESCENT = "iridescent", GLASS = "glass", GAMEART = "gameart", CUSTOM = "custom", WINTER = "winter";
-    /** In the order the Theme page shows them */
-    public static final String[] ALL = {CLASSIC, BLACK, AURORA, CONTOURS, HORIZON, PAPER, MONO, FROST, IRIDESCENT, GLASS, GAMEART, CUSTOM};
-    /** Limited themes: on the Theme page (first) only once a file unlocked them (ThemeUnlock, Winter) */
-    static final String[] LIMITED = {WINTER};
+    /** ExyDeck supports ONLY two clean console modes: Light and Dark. */
+    public static final String[] ALL = {EXYDECK, EXYDECK_DARK};
+    static final String[] LIMITED = {};
 
-    /** The themes the Theme page shows: the unlocked limited ones first, then ALL */
     static java.util.List<String> shown(Context c) {
-        java.util.List<String> out = new java.util.ArrayList<>();
-        for (String k : LIMITED) if (unlocked(c, k)) out.add(k);
-        out.addAll(java.util.Arrays.asList(ALL));
-        return out;
+        return java.util.Arrays.asList(ALL);
     }
 
     private static android.content.SharedPreferences unlocks(Context c) { return c.getSharedPreferences("peanuts_unlocks", Context.MODE_PRIVATE); }
 
-    static boolean unlocked(Context c, String k) { return unlocks(c).getBoolean(k, false); }
+    static boolean unlocked(Context c, String k) { return false; }
 
-    /** A file unlocked a limited theme: it stays on the Theme page from now on */
-    static void unlock(Context c, String k) { unlocks(c).edit().putBoolean(k, true).commit(); }
+    static void unlock(Context c, String k) {}
 
     private static volatile String key;
-    /** The application, from ThemeStart: Game art hears of a focused cover where no context is at hand (BottomScreen.focus) */
     static volatile Context app;
 
-    /** The chosen theme's key (one of {@link #ALL}; an unknown one reads as Classic) */
+    /** True when ExyDeck is currently in Dark mode. */
+    public static boolean isDark(Context c) { return EXYDECK_DARK.equals(current(c)); }
+
+    /** Switches between Light and Dark mode immediately and recreates the current Activity. */
+    public static void setDark(Activity a, boolean dark) {
+        choose(a, dark ? EXYDECK_DARK : EXYDECK);
+        a.recreate();
+    }
+
+    /** The chosen mode key: EXYDECK (Light) or EXYDECK_DARK (Dark). */
     public static String current(Context c) {
         String k = key;
         if (k == null) {
             k = known(PeanutsPrefs.theme(c));
-            if (WINTER.equals(k) && !unlocked(c, k)) k = CLASSIC;   // a limited theme's key without its unlock (a restored setting): Classic
             key = k;
         }
         return k;
     }
 
-    /** Chooses a theme for this process and the next ones. The caller recreates what shows (ThemePage) */
+    /** Chooses Light or Dark mode for this process and future launches. */
     public static void choose(Context c, String k) {
         k = known(k);
-        if (GLASS.equals(k) && !PeanutsPrefs.glassPanelsSet(c)) PeanutsPrefs.glassPanels(c, true);   // Lens is made for glass: on, until the player sets it
         ThemeParts.changed();
         PeanutsPrefs.theme(c, k);
         key = k;
         Motion.refreshSoon();
         Context app = c.getApplicationContext();
         apply(app, app.getTheme(), false);
-        if (ThemeParts.partsStyle(app, k) == null) {   // a style put on a theme cannot be taken off: the application's gets the built widgets back after a theme with parts
-            int built = id(app, "PeanutsParts.Built", "style");
-            if (built != 0) app.getTheme().applyStyle(built, true);
-        }
+        int built = id(app, "PeanutsParts.Built", "style");
+        if (built != 0) app.getTheme().applyStyle(built, true);
     }
 
-    /** The theme's name on screen */
+    /** Mode name on screen: Light or Dark. */
     public static String name(String k) {
-        switch (known(k)) {
-            case BLACK: return "Black";
-            case AURORA: return "Aurora";
-            case CONTOURS: return "Contours";
-            case HORIZON: return "Horizon";
-            case PAPER: return "Paper";
-            case MONO: return "Monochrome";
-            case FROST: return "Liquid frost";
-            case IRIDESCENT: return "Iridescent";
-            case GLASS: return "Lens";
-            case GAMEART: return "Game art";
-            case CUSTOM: return "Custom";
-            case WINTER: return "Winter";
-            default: return "Classic";
-        }
+        return EXYDECK_DARK.equals(known(k)) ? "Dark" : "Light";
     }
 
-    /** One line on what the theme is (the Theme page and the bottom screen's preview) */
+    /** Mode description. */
     public static String line(String k) {
-        switch (known(k)) {
-            case BLACK: return "True black, and nothing moves.";
-            case AURORA: return "Northern lights moving slowly over both screens.";
-            case CONTOURS: return "The lines of a map, standing still.";
-            case HORIZON: return "Sky above, hills below. Small stars drift slowly.";
-            case PAPER: return "Light and calm, the same day and night.";
-            case MONO: return "Only greys, from white to black. Nothing moves.";
-            case FROST: return "Frosted glass, with light shapes flowing slowly behind it.";
-            case IRIDESCENT: return "Colours that shift like a soap bubble, slowly.";
-            case GLASS: return "Clear glass panels that bend the light flowing behind them.";
-            case GAMEART: return "The game you are on fills both screens, softly blurred.";
-            case CUSTOM: return "Your own picture or colour, with your accent.";
-            case WINTER: return "Limited edition, winter 2026. Snow falls softly over both screens.";
-            default: return "Peanuts drifting across both screens. Follows Android’s dark mode.";
-        }
+        return EXYDECK_DARK.equals(known(k))
+                ? "Dark console mode with bright cyan focus."
+                : "Light console mode with electric cyan focus.";
     }
 
     static String known(String k) {
-        if (k != null) {
-            for (String a : ALL) if (a.equals(k)) return a;
-            for (String a : LIMITED) if (a.equals(k)) return a;
-        }
-        return CLASSIC;
+        return EXYDECK_DARK.equals(k) ? EXYDECK_DARK : EXYDECK;
     }
 
-    /** Whether a theme has a background glass can bend (Theme page › Glass): every one but Classic (its peanuts are drawn apart) and Black */
-    public static boolean bends(String k) { return !CLASSIC.equals(k) && !BLACK.equals(k); }
+    public static boolean bends(String k) { return false; }
 
-    /** Whether the theme's ground is light whatever Android's dark mode says: Paper, Liquid frost, and Custom on its Light ground */
-    public static boolean light(Context c, String k) { return PAPER.equals(k) || FROST.equals(k) || CUSTOM.equals(k) && CustomTheme.light(c); }
+    /** True for Light mode so status bar icons stay dark and crisp. */
+    public static boolean light(Context c, String k) { return !EXYDECK_DARK.equals(known(k)); }
 
-    /** The theme's PeanutsColors style name (its name on screen, but for the two whose name has a space and the one named for its look) */
     static String style(String k) {
-        switch (known(k)) {
-            case GAMEART: return "GameArt";
-            case FROST: return "Frost";
-            case GLASS: return "Glass";
-            default: return name(k);
-        }
+        return EXYDECK_DARK.equals(known(k)) ? "ExyDeckDark" : "ExyDeck";
     }
 
     // ---- The app's mark ----

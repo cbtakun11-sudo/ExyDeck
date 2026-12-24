@@ -152,6 +152,7 @@ typedef struct {
     int sparse_res;                                 // sparse residency images can be made (vka_sparse.c): binding on the queue, 2D residency, standard block shape, strict non-resident reads
     uint64_t tl_queued;                             // the highest timeline value a vkQueueSubmit so far signals (under qmu): what a later submission on the queue may wait for
     int tl_host;                                    // the GPU signals no timeline: submissions get fences and the host signals their values (vka_dev.c "Host-signalled timelines")
+    int placed_no_excl;                             // placed guest memory does not support ARM64 exclusives (LDAXR/STLXR, e.g. MT_NORMAL_NC on sgpu/PanVK): keep unrequested pool pages anonymous
 } vka_dev;
 extern vka_dev V;
 // Custom GPU drivers (vka_driver.c): DM_VK_DRIVER=<folder with meta.json, or a .so> loads that driver through libadrenotools (restart only); unset, empty or "system" = the
@@ -283,6 +284,7 @@ vka_gmem_gen_t vka_gmem_gen(void);
 // PEANUTS end
 extern _Atomic uint32_t vka_seg_gen;   // vka_mem.c: bumped when a segment's buffer is destroyed (views over segment buffers are made again)
 void vka_mem_join_due(void);   // the replay thread at a submission's start: joins the parts of pools placed by parts that a range given to the GPU lies across (vka_mem.c)
+void vka_mem_ensure_contig(uint64_t addr, uint64_t len, const char *why);   // ensure [addr, addr + len) is placed and queued for segment join when split across segments
 int vka_pool_bda(uint64_t addr, VkDeviceAddress *bda);   // the device address of a pool byte (the table the binding side reads)
 void *vka_mem_mapped(size_t n);   // no placed maps: a mapped allocation as a segment where the driver maps it (the selftest on an emulator)
 int vka_mem_chunks(uint64_t *lo, uint64_t *hi, uint64_t *bda, int max);   // the placed segments by address (guest range and device address); the count

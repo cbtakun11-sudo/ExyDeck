@@ -525,14 +525,19 @@ public final class PUi {
         return r;
     }
 
-    /** The banana with a face in a leaf-green circle (Home's header) */
+    /** ExyDeck logo mark in a clean circle (headers and cards) */
     public static ImageView badge(Context c, int sizeDp) {
         ImageView v = new ImageView(c);
-        v.setImageDrawable(new android.graphics.drawable.InsetDrawable(c.getDrawable(R.drawable.ic_banana_happy), -0.16f));   // the banana fills more of the circle
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(0xFF1E5B3A);
-        v.setBackground(g);
+        int exId = c.getResources().getIdentifier("pn_icon_exydeck", "drawable", c.getPackageName());
+        if (exId != 0) {
+            v.setImageDrawable(c.getDrawable(exId));
+        } else {
+            v.setImageDrawable(new android.graphics.drawable.InsetDrawable(c.getDrawable(R.drawable.ic_banana_happy), -0.16f));
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(0xFF141820);
+            v.setBackground(g);
+        }
         v.setScaleType(ImageView.ScaleType.FIT_CENTER);
         v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);

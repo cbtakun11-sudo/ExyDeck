@@ -74,6 +74,7 @@ public final class DriverActivity extends Activity {
         ABOUT.put("Balemuni/Balemunis-Aurora", "Turnip builds for Adreno, including an edition tuned for Snapdragon 8 Gen 2.");
         ABOUT.put("JimVulkan/mali-panvk", "Mesa PanVK builds for supported Mali and Immortalis GPUs with Arm's kbase kernel driver.");
         ABOUT.put("faux123/panvk-faux123-driver-rp4pro", "PanVK builds for Mali-G57, G77, G610 and G710; from v1.1.4 games also draw right on the Immortalis-G925 (older builds leave stray marks there). From v1.1.5 with placed memory maps on G57 and G77.");
+        ABOUT.put("JimVulkan/radv-xclipse", "Mesa RADV builds for Samsung Xclipse GPUs (530, 540, 550, 920, 940, 950 and 960), with placed memory maps and built-in BC4-BC7 texture decoding.");
     }
 
     static final class Asset {
@@ -205,6 +206,7 @@ public final class DriverActivity extends Activity {
         if (gpu != null) PUi.add(content, PUi.small(this, "This phone's GPU is " + gpu + ". "
                 + (family == null ? "Check each release's supported GPUs."
                 : family.equals(DriverMatch.MALI) ? MaliDriver.hint()
+                : family.equals(DriverMatch.XCLIPSE) ? XclipseDriver.hint()
                 : "Look for drivers made for Adreno " + family + ".")), 8);
         LinearLayout sources = PUi.add(content, PUi.listCard(this), 8);
         String[][] all = new String[0][];
@@ -547,7 +549,9 @@ public final class DriverActivity extends Activity {
             for (int j = 0; as != null && j < as.length(); j++) {
                 JSONObject a = as.getJSONObject(j);
                 String n = a.optString("name", ""), url = a.optString("browser_download_url", "");
-                if (n.toLowerCase(Locale.ROOT).endsWith(".zip") && url.startsWith("https://")) r.assets.add(new Asset(n, url, a.optLong("size", 0)));
+                String lo = n.toLowerCase(Locale.ROOT);
+                if ("JimVulkan/radv-xclipse".equals(repo) && (lo.contains("-wayland-") || lo.contains("-glibc-"))) continue;
+                if (lo.endsWith(".zip") && url.startsWith("https://")) r.assets.add(new Asset(n, url, a.optLong("size", 0)));
             }
             if (r.assets.isEmpty()) continue;
             List<String> names = new ArrayList<>();

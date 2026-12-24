@@ -14,7 +14,7 @@
 #include "vka_compwake.h"
 #include "vk_android.h"   // PEANUTS: vka_guest_enabled
 #include "vka_auto.h"
-_Static_assert(VKA_DRV_QCOM == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_DRV_TURNIP == VK_DRIVER_ID_MESA_TURNIP, "vka_auto.h driver IDs");
+_Static_assert(VKA_DRV_RADV == VK_DRIVER_ID_MESA_RADV && VKA_DRV_QCOM == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_DRV_TURNIP == VK_DRIVER_ID_MESA_TURNIP, "vka_auto.h driver IDs");
 
 // One "[auto] KEY=value because driver_id=N (name)" line for each automatic default by driver this device takes (vka_auto.h), once per run at device creation; a switch
 // that is set (env.txt, the launcher, live control before this point) prints nothing: its value is the player's
@@ -468,10 +468,37 @@ static int init_once(void) {
     V.guest_type = vka_mem_type(~0u, HV | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);
     if (V.guest_type == UINT32_MAX) V.guest_type = vka_mem_type(~0u, HV | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);
     if (V.guest_type == UINT32_MAX) V.guest_type = vka_mem_type(~0u, HV, 0);
-    // PEANUTS begin: an advertised placed-map feature can still reject guest pool remaps (#47, PanVK).
+    // PEANUTS begin: an advertised placed-map feature can still reject guest pool remaps (#47, PanVK),
+    // and non-cacheable GPU mappings (MT_NORMAL_NC on Exynos sgpu/RADV or non-coherent PanVK) break ARM64 LDAXR/STLXR.
     if (placed && V.placed) {
-        char why[160]; V.placed = peanuts_placed_probe(&vk, V.dev, V.guest_type, V.bda, V.placed_align, why, sizeof why);
-        VLOG("guest placed memory: %s", why);
+        char why[160]; int excl = 1;
+        V.placed = peanuts_placed_probe_excl(&vk, V.dev, V.guest_type, V.bda, V.placed_align, &excl, why, sizeof why);
+        VLOG("guest placed memory: %s (ARM64 exclusives %s)", why, excl ? "ok" : "unsupported");
+        if (V.placed && !excl) {
+            char ml[512]; int mp_off = snprintf(ml, sizeof ml, "memory types (%u):", V.memp.memoryTypeCount);
+            for (uint32_t i = 0; i < V.memp.memoryTypeCount && mp_off < (int)sizeof ml - 24; i++)
+                mp_off += snprintf(ml + mp_off, sizeof ml - (size_t)mp_off, " %u=%#x(h%u)", i, V.memp.memoryTypes[i].propertyFlags, V.memp.memoryTypes[i].heapIndex);
+            VLOG("%s", ml);
+            uint32_t best = UINT32_MAX;
+            for (int pass = 0; pass < 2 && best == UINT32_MAX; pass++) {
+                VkMemoryPropertyFlags want = pass == 0 ? (HV | VK_MEMORY_PROPERTY_HOST_CACHED_BIT) : HV;
+                for (uint32_t i = 0; i < V.memp.memoryTypeCount; i++) {
+                    if (i == V.guest_type || (V.memp.memoryTypes[i].propertyFlags & want) != want) continue;
+                    char cwhy[160]; int cexcl = 0;
+                    if (peanuts_placed_probe_excl(&vk, V.dev, i, V.bda, V.placed_align, &cexcl, cwhy, sizeof cwhy) && cexcl) {
+                        best = i; break;
+                    }
+                }
+            }
+            if (best != UINT32_MAX) {
+                VLOG("guest placed memory: switched guest memory type %u (%#x) -> %u (%#x) for ARM64 exclusives",
+                     V.guest_type, V.memp.memoryTypes[V.guest_type].propertyFlags, best, V.memp.memoryTypes[best].propertyFlags);
+                V.guest_type = best;
+            } else {
+                V.placed_no_excl = 1;
+                VLOG("guest placed memory: no coherent memory type supports ARM64 exclusives (MT_NORMAL_NC); keeping unrequested pool pages anonymous");
+            }
+        }
         if (!V.placed) {
             V.placed_range = V.unmap_reserve = 0;
             if (x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why); VLOG("exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
@@ -583,13 +610,17 @@ static void *tls_main(void *arg) {
 }
 static void tl_host_init(void) {
     const char *e = getenv("DM_VK_TL_HOST"); double ms = 0;
-    int probed = !(e && *e), waits = probed ? tl_zero_query_waits(&ms) : 0;
-    V.tl_host = probed ? waits : atoi(e) != 0;
+    // RADV Xclipse (Mesa 27 on Samsung sgpu) hangs the GPU for >2 s on vkCmdWaitEvents(..., VK_PIPELINE_STAGE_HOST_BIT, ...),
+    // and its zero-timeout fence queries return immediately (0.0 ms), so skip the probe on RADV unless DM_VK_TL_HOST is set.
+    int skip_probe = !(e && *e) && V.driver_id == VK_DRIVER_ID_MESA_RADV;
+    int probed = !(e && *e) && !skip_probe, waits = probed ? tl_zero_query_waits(&ms) : 0;
+    V.tl_host = probed ? waits : skip_probe ? 0 : atoi(e) != 0;
     pthread_t th;
     if (V.tl_host && pthread_create(&th, NULL, tls_main, NULL)) { VRED("cannot start the timeline signal thread: the GPU signals the timelines"); V.tl_host = 0; }
     else if (V.tl_host) pthread_detach(th);
     if (probed) VLOG("timelines: a zero-timeout fence query %s (%.1f ms): %s", waits ? "waited for the GPU" : "returned at once", ms,
                      V.tl_host ? "submissions get fences and the host signals their timeline values (DM_VK_TL_HOST=0: the GPU signals them)" : "the GPU signals the timelines");
+    else if (skip_probe) VLOG("timelines: the GPU signals the timelines (probe skipped on RADV; DM_VK_TL_HOST=1: host signals them)");
     else VLOG("timelines: %s (DM_VK_TL_HOST=%s)", V.tl_host ? "submissions get fences and the host signals their timeline values" : "the GPU signals them", e);
 }
 // A fence for a submission whose timeline value the host signals (NULL: none could be made; the GPU signals it then). Taken before the queue lock: it waits while
@@ -824,7 +855,7 @@ static void *gate_main(void *arg) {
 static void gate_ev_free(void *p) { VkEvent e = (VkEvent)(uintptr_t)p; vk.vkDestroyEvent(V.dev, e, NULL); }
 uint64_t vka_gate_add(volatile uint32_t *w, uint32_t mode, uint32_t value, uint64_t fence, uint64_t park_ns, VkEvent *ev) {
     if (ev) *ev = VK_NULL_HANDLE;
-    static int ev_on = -1; if (ev_on < 0) { const char *e = getenv("DM_VK_GATE_EVENT"), *w = getenv("DM_VK_EVENT_WAIT"); ev_on = (!e || atoi(e)) && !(w && atoi(w) == 3) && vk.vkCreateEvent && vk.vkSetEvent && vk.vkCmdWaitEvents && vk.vkDestroyEvent; }
+    static int ev_on = -1; if (ev_on < 0) { const char *w = getenv("DM_VK_EVENT_WAIT"); ev_on = VKA_ENV("DM_VK_GATE_EVENT", V.driver_id != VK_DRIVER_ID_MESA_RADV) && !(w && atoi(w) == 3) && vk.vkCreateEvent && vk.vkSetEvent && vk.vkCmdWaitEvents && vk.vkDestroyEvent; }
     pthread_mutex_lock(&g_gmu);
     if (!g_gate_up) {
         VkSemaphoreTypeCreateInfo st = {VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE};

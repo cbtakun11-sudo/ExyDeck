@@ -272,7 +272,7 @@ static void ub_flush(void) {
     int n = UB.q.n; vka_ub_reset(&UB.q);
     uint64_t last_d = 0, last_n = 0;
     // PEANUTS begin: stage-scoped barriers and batched staging for inline uniform buffer copies
-    vka_barrier_stages(g_cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+    vka_barrier_stages(g_cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT,
                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
     vka_rw_pre(g_cb);
     uint64_t total_sz = 0; vka_span batch = {0}; int batched = 0;
@@ -307,8 +307,12 @@ static void ub_flush(void) {
 void vka_ub_flush(void) { if (!R.on && UB.q.n) { vka_disp_settle(g_cb); ub_flush(); } }   // PEANUTS: flush outside-pass deferred UBs
 static void inst_close(void);
 int vka_rp_ub_defer(uint64_t dst, uint64_t n, const void *data) {
-    if (!g_cb || !n || n > 65536 || !VKA_ENV("DM_VK_UB_DEFER", 1)) return 0;   // PEANUTS: also allow outside a pass
-    if (!R.on && !VKA_ENV("DM_VK_UB_DEFER_OUTSIDE", 1)) return 0;   // PEANUTS: toggle just outside-pass deferral
+    if (!g_cb || !n || n > 65536) return 0;
+    if (R.on) {
+        if (!VKA_ENV("DM_VK_UB_DEFER", V.driver_id != VK_DRIVER_ID_MESA_RADV)) return 0;   // PEANUTS: in-pass deferral off by default on RADV (MT_NORMAL_NC shadow reads)
+    } else {
+        if (!VKA_ENV("DM_VK_UB_DEFER_OUTSIDE", 1)) return 0;   // PEANUTS: keep outside-pass coalescing & stage-scoped flush active on RADV
+    }
     for (uint64_t done = 0; done < n;) {
         VkBuffer b; VkDeviceSize o; uint64_t k = vka_gpu_addr_run(dst + done, n - done, &b, &o);   // PEANUTS: resolve virtual pool buffers
         if (!k) return 0;
@@ -1504,7 +1508,16 @@ static int ssbo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
     // PEANUTS: a range of a virtual pool across several runs of physical memory, as one sparse buffer. Only an address that is in a virtual pool: any other buffer keeps the
     // first run (or, not placed, is counted below), so games without virtual pools bind as before (nvn_sparse_run is 0 at once while no virtual pool exists)
     uint64_t ph;
-    if (want && run < want && nvn_sparse_run(addr, 1, &ph) > 0) { VkBuffer wb; VkDeviceSize wo; uint64_t wr = vka_vwin_run(addr, want, &wb, &wo); if (wr) { b = wb; o = wo; run = wr; } }
+    if (want && run < want) {
+        if (nvn_sparse_run(addr, 1, &ph) > 0) {
+            VkBuffer wb; VkDeviceSize wo; uint64_t wr = vka_vwin_run(addr, want, &wb, &wo);
+            if (wr) { b = wb; o = wo; run = wr; }
+        } else if (run) {
+            vka_mem_ensure_contig(addr, want, "storage buffer");
+            uint64_t r2 = vka_gpu_addr_run(addr, size ? size : V.sb_range, &b, &o);
+            if (r2 > run) run = r2;
+        }
+    }
     if (!run) { UNPLACED(UNP_STORAGE, addr); VRED_ONCE("storage buffer at %#llx is not in placed guest RAM: it is not bound", (unsigned long long)addr); return 0; }   // PEANUTS: counted
     if (run > V.sb_range) run = V.sb_range;
     *bi = (VkDescriptorBufferInfo){b, o, run}; return 1;
@@ -2194,7 +2207,7 @@ static int push_same(VkPipelineBindPoint bp, VkPipelineLayout layout) {
     // PEANUTS begin: single-pass push descriptor dedup and delta comparison (upstream-candidate)
     int c = bp == VK_PIPELINE_BIND_POINT_COMPUTE;
     size_t need = 2 + (size_t)g_w.n * 4;
-    int delta = VKA_ENV("DM_VK_PUSH_DELTA", V.driver_id == VK_DRIVER_ID_MESA_TURNIP || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY);
+    int delta = VKA_ENV("DM_VK_PUSH_DELTA", V.driver_id == VK_DRIVER_ID_MESA_TURNIP || V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY || V.driver_id == VK_DRIVER_ID_MESA_RADV);
     // Single-pass fast path when layout and descriptor count match the previous push: compare and update g_pd[c].w in place.
     if (g_pd[c].n == need && g_pd[c].w[0] == (uint64_t)layout && g_pd[c].w[1] == g_w.n) {
         int same_meta = 1;

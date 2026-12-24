@@ -212,8 +212,15 @@ static void fb_find(void) {
     module_t *m = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) m = &g_mod[i];
     if (!m || !m->text_end || !m->ro_off || m->ro_off >= m->size) return;
     static const char cls[] = "SimulationTimeSettings";
-    uint8_t *base = m->base, *ro = base + m->ro_off; uint64_t size = m->back_off ? m->back_off : m->size, b = (uint64_t)(uintptr_t)base;
-    const uint8_t *s = memmem(ro, (size_t)(size - m->ro_off), "\0SimulationTimeSettings\0", sizeof cls + 1); if (!s) return;   // not Frostbite
+    uint8_t *base = m->base, *ro = base + m->ro_off;
+    uint64_t size = m->back_off ? m->back_off : m->size, b = (uint64_t)(uintptr_t)base;
+    // Never scan uninitialized .bss: games like Story of Seasons (0100ED400EEC2000) have >1.6 GiB of static .bss holding
+    // live placed Vulkan GPU memory pools, and scanning it from Native.fpsCapStatus on the UI thread freezes both the UI
+    // thread (Android ANR) and the game thread (blocked on lock_found's pthread_once).
+    if (m->key_page_off > m->ro_off && m->key_page_off < size) size = m->key_page_off;
+    if (m->file_image_len > m->ro_off && m->file_image_len < size) size = m->file_image_len;
+    uint64_t str_end = m->data_off > m->ro_off && m->data_off < size ? m->data_off : size;
+    const uint8_t *s = memmem(ro, (size_t)(str_end - m->ro_off), "\0SimulationTimeSettings\0", sizeof cls + 1); if (!s) return;   // not Frostbite
     uint64_t name = (uint64_t)(uintptr_t)(s + 1), rec = 0;
     for (uint64_t o = (m->ro_off + 7) & ~7ull; o + 0x48 <= size && !rec; o += 8) {
         if (*(uint64_t *)(base + o) != name) continue;

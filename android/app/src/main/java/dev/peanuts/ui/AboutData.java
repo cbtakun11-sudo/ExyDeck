@@ -15,7 +15,9 @@ final class AboutData {
 
     /** The makers: name, project, page */
     static final String[][] MADE_BY = {
-            {"igawa6", "Peanuts Native", "https://github.com/igawa6"},
+            {"ExyDeck", "Exynos / Xclipse Edition", "https://github.com/igawa6/peanuts-native"},
+            {"igawa6", "Peanuts Native (upstream)", "https://github.com/igawa6/peanuts-native"},
+            {"JimVulkan", "radv-xclipse Vulkan Driver", "https://github.com/JimVulkan/radv-xclipse"},
             {"moceure", "Banana Native", "https://git.eden-emu.dev/moceure"},
             {"seedds", "nxnative", "https://github.com/seedds"},
     };
@@ -25,6 +27,8 @@ final class AboutData {
 
     /** Built on: name, what it is, its license, its page */
     static final String[][] BUILT_ON = {
+            {"Peanuts Native", "igawa6", "GPL-3.0-or-later", "https://github.com/igawa6/peanuts-native"},
+            {"radv-xclipse", "JimVulkan (Mesa RADV for Xclipse)", "MIT", "https://github.com/JimVulkan/radv-xclipse"},
             {"Banana Native", "moceure", "GPL-3.0-or-later", "https://git.eden-emu.dev/moceure/BananaNative"},
             {"nxnative", "seedds", "MIT", "https://github.com/seedds/nxnative"},
             {"Eden Duo", "The companions' runtime", "Its notice", "https://github.com/igawa6/eden-duo"},

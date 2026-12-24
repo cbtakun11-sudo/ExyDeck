@@ -42,7 +42,7 @@ public final class SettingsPage {
 
     static final int WIDE_DP = 600, SIDEBAR_DP = 196, PAGE_DP = 900;   // PAGE_DP: MainActivity.build's Ui.page width (PEANUTS: 900)
 
-    private static String current = "library";   // the section that shows
+    private static String current = "exynos";   // the section that shows (ExyDeck starts on Exynos)
     private static Activity owner;
     private static LinearLayout pane;            // upstream's column: the right side (wide) or the whole page (phone)
     private static boolean wide;
@@ -70,8 +70,8 @@ public final class SettingsPage {
         GamePage.left();   // and a game's page opens on its tiles again
         owner = a;
         pane = content;
-        tablet = a.getResources().getConfiguration().smallestScreenWidthDp >= WIDE_DP;
-        wide = !tablet && a.getResources().getConfiguration().screenWidthDp >= WIDE_DP;
+        tablet = false;
+        wide = true;
         kind = ScreensCard.kind(a);
         rowIcons.clear();
         places.clear();
@@ -326,15 +326,14 @@ public final class SettingsPage {
         LinearLayout t = new LinearLayout(a);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(PUi.dp(a, 14), 0, PUi.dp(a, 8), 0);
-        t.addView(PUi.text(a, "Peanuts Native", 20, R.color.bn_text, 800));
+        t.addView(PUi.text(a, "ExyDeck", 20, R.color.bn_text, 800));
         TextView line = PUi.text(a, "", 13, R.color.bn_text_2, 400);
         PUi.add(t, line, 2);
         c.addView(t, PUi.weight());
         c.addView(chevron(a));
         Runnable g = () -> {
-            long n = Cracked.total(a);
-            line.setText(n > 0 ? AboutPage.number(n) + (n == 1 ? " peanut cracked" : " peanuts cracked") : SettingsSections.brief(s));
-            c.setContentDescription(s.label + ", Peanuts Native. " + line.getText());
+            line.setText("v" + dev.nxnative.android.BuildConfig.VERSION_NAME + "  ·  Exynos / Xclipse Edition");
+            c.setContentDescription(s.label + ", ExyDeck. " + line.getText());
         };
         g.run();
         glances.add(g);
@@ -633,9 +632,11 @@ public final class SettingsPage {
             dev.peanuts.users.UsersPage.fill(a, col, wide || tablet, more.getChildCount() == 0 ? null : more);
             return col;
         }
+        boolean exynos = s.key.equals("exynos");   // ExyDeck: hardware & storage overview card at the top of Exynos settings
+        if (exynos) PUi.add(col, ExyDeckPresets.systemCard(a), 14);
         boolean screens = s.key.equals("screens");   // Screens: this device and a TV first, as a picture (ScreensCard)
         if (screens) PUi.add(col, ScreensCard.card(a, kind, paneDp(a) >= 520), 14);
-        boolean first = cards(a, s, groups, col, !screens, java.util.Collections.emptyList());
+        boolean first = cards(a, s, groups, col, !screens && !exynos, java.util.Collections.emptyList());
         for (Item it : loose) PUi.add(col, it.view, first ? 14 : 18);
         View missing = screens ? ScreensCard.missing(a, kind) : null;   // the second screen's rows a device without one leaves out, named
         if (missing != null) PUi.add(col, missing, 18);
@@ -645,36 +646,61 @@ public final class SettingsPage {
     /** The groups of Settings › Users that the users' part draws itself (its Users cards, Who's playing? and the Miis) */
     private static final java.util.List<String> USERS_OWN = java.util.Arrays.asList("Users", "Miis");
 
-    /** The section's groups in the table's order, each a heading over a card of its rows, into into, but those in skip; first: nothing above yet. Still first */
+    /** Flat console-style section groups separated by crisp 1px hairlines (preserves every Peanuts row & listener). */
     private static boolean cards(Activity a, SettingsSections.Section s, Map<String, List<Item>> groups, LinearLayout into, boolean first, java.util.Collection<String> skip) {
+        int divCol = ExyDeckHome.rowDivider(a);
         for (String label : SettingsSections.groupOrder(s)) {
             List<Item> items = groups.get(label);
             if (items == null || items.isEmpty() || skip.contains(label)) continue;
-            items.sort((x, y) -> Integer.compare(SettingsSections.order(s, label, x.title), SettingsSections.order(s, label, y.title)));   // stable: unknown rows keep their order
-            PUi.add(into, PUi.section(a, label), first ? 14 : 18);
-            LinearLayout card = PUi.add(into, PUi.listCard(a), 6);
-            for (Item it : items) {
-                card.addView(it.view);
-                for (View v : it.after) card.addView(v);
+            items.sort((x, y) -> Integer.compare(SettingsSections.order(s, label, x.title), SettingsSections.order(s, label, y.title)));
+            if (!first) {
+                TextView grp = PUi.text(a, label, 13, R.color.bn_accent, 700);
+                grp.setAccessibilityHeading(true);
+                PUi.add(into, grp, 16);
+            }
+            LinearLayout list = new LinearLayout(a);
+            list.setOrientation(LinearLayout.VERTICAL);
+            PUi.add(into, list, first ? 6 : 6);
+            for (int idx = 0; idx < items.size(); idx++) {
+                Item it = items.get(idx);
+                if (idx == 0) {
+                    View topDiv = new View(a);
+                    topDiv.setBackgroundColor(divCol);
+                    list.addView(topDiv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, PUi.dp(a, 1))));
+                }
+                flattenConsoleRow(a, it.view);
+                list.addView(it.view);
+                for (View v : it.after) list.addView(v);
+                View botDiv = new View(a);
+                botDiv.setBackgroundColor(divCol);
+                list.addView(botDiv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, PUi.dp(a, 1))));
             }
             first = false;
         }
         return first;
     }
 
-    /** The top of a section's page: wide, its title over its line; a tablet or a phone, Back to the sections, the title over "Settings" */
+    /** Strips Peanuts' rounded emoji tile box from a settings row so it matches the flat console System Settings list. */
+    private static void flattenConsoleRow(Activity a, View row) {
+        if (!(row instanceof LinearLayout)) return;
+        LinearLayout r = (LinearLayout) row;
+        if (r.getChildCount() >= 2 && r.getChildAt(0) instanceof TextView) {
+            r.getChildAt(0).setVisibility(View.GONE);
+            View textCol = r.getChildAt(1);
+            textCol.setPadding(0, 0, PUi.dp(a, 12), 0);
+        }
+        r.setPadding(PUi.dp(a, 6), PUi.dp(a, 10), PUi.dp(a, 6), PUi.dp(a, 10));
+        r.setMinimumHeight(PUi.dp(a, 50));
+        r.setBackground(PUi.ripple(a, PUi.round(Color.TRANSPARENT, PUi.dp(a, 4), 0, 0)));
+    }
+
+    /** The top of a section's right pane: clean bold section heading (like "System" in console Settings) + Search button. */
     private static View top(Activity a, SettingsSections.Section s) {
         LinearLayout h = PUi.row(a);
-        h.setMinimumHeight(PUi.dp(a, wide ? 48 : 56));   // wide: level with the sidebar's Back and "Settings"
-        if (!wide) h.addView(PUi.back(a, v -> { if (direct && !tablet) back(a); else toHub(); }));
-        LinearLayout t = new LinearLayout(a);
-        t.setOrientation(LinearLayout.VERTICAL);
-        t.setPadding(PUi.dp(a, wide ? 4 : 14), 0, PUi.dp(a, 8), 0);
-        TextView title = wide ? PUi.heading(a, s.label) : PUi.text(a, s.label, 22, R.color.bn_text, 800);
+        h.setMinimumHeight(PUi.dp(a, 40));
+        TextView title = PUi.text(a, s.label, 22, R.color.bn_text, 700);
         title.setAccessibilityHeading(true);
-        t.addView(title);
-        t.addView(wide ? line(a, s.line, 13) : line(a, "Settings", 12));
-        h.addView(t, PUi.weight());
+        h.addView(title, PUi.weight());
         h.addView(iconButton(a, "search", R.drawable.ic_search, "Search settings", v -> openSearch(a)));
         return h;
     }
@@ -755,22 +781,22 @@ public final class SettingsPage {
         Entry(String key) { this.key = key; }
     }
 
-    /** One section's entry: its icon and label; the selected one on banana yellow (no bar at its edge) */
+    /** One console sidebar entry: crisp icon + label, flat until selected with bright cyan border box. */
     private static View entry(Activity a, SettingsSections.Section s, View.OnClickListener l) {
         LinearLayout e = PUi.row(a);
         e.setTag(new Entry(s.key));
-        e.setMinimumHeight(PUi.dp(a, 34));
-        int pad = PUi.dp(a, 10);
-        e.setPadding(pad, 0, pad, 0);
+        e.setMinimumHeight(PUi.dp(a, 44));
+        int padH = PUi.dp(a, 14), padV = PUi.dp(a, 8);
+        e.setPadding(padH, padV, padH, padV);
         ImageView ic = new ImageView(a);
         ic.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         int size = PUi.dp(a, 20);
         e.addView(ic, new LinearLayout.LayoutParams(size, size));
-        TextView t = PUi.text(a, s.label, 14, R.color.bn_text, 600);
+        TextView t = PUi.text(a, s.label, 15, R.color.bn_text, 500);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tp = PUi.weight();
-        tp.setMarginStart(PUi.dp(a, 10));
+        tp.setMarginStart(PUi.dp(a, 12));
         e.addView(t, tp);
         e.setFocusable(true);
         e.setClickable(true);
@@ -786,68 +812,117 @@ public final class SettingsPage {
         LinearLayout l = (LinearLayout) e;
         if (!(l.getTag() instanceof Entry)) return;
         Entry tag = (Entry) l.getTag();
-        float r = PUi.dp(a, 11);
-        l.setBackground(on && !ThemeParts.slides(a) ? ThemeParts.surface(a, ThemeParts.Part.PRIMARY, PUi.col(a, R.color.bn_banana), r, 0, 0) : ThemeParts.pressable(a, ThemeParts.Part.ROW, Color.TRANSPARENT, r, 0, 0));
-        l.setSelected(on);
-        if (on) {   // the glass look: the mark slides to it (an entry being made gets it once it is in its card)
-            Runnable mark = () -> { if (l.isSelected() && l.getParent() instanceof ViewGroup) ThemeParts.slide((ViewGroup) l.getParent(), l, ThemeParts.Part.PRIMARY, PUi.col(a, R.color.bn_banana), r); };
-            if (l.getParent() != null) mark.run(); else l.post(mark);
+        boolean dark = Themes.isDark(a);
+        int cyanStroke = dark ? 0xFF00D4FF : 0xFF00B8D4;
+        int cyanText = PUi.col(a, R.color.bn_accent);
+        int activeBg = dark ? 0xFF383838 : 0xFFFFFFFF;
+        if (on) {
+            l.setBackground(PUi.round(activeBg, PUi.dp(a, 2), cyanStroke, PUi.dp(a, 3)));
+        } else {
+            l.setBackground(PUi.ripple(a, PUi.round(Color.TRANSPARENT, PUi.dp(a, 2), 0, 0)));
         }
+        l.setSelected(on);
         SettingsSections.Section s = SettingsSections.section(tag.key);
-        ((ImageView) l.getChildAt(0)).setImageDrawable(s == null ? null : Icons.get(a, icon(s), on ? Icons.Ink.ON_BANANA : Icons.Ink.QUIET));
+        ImageView ic = (ImageView) l.getChildAt(0);
+        if (s != null && s.key.equals("exynos")) {
+            Drawable chip = ExyDeckHome.drawableByName(a, "ex_chip_red");
+            if (chip != null) {
+                chip = chip.mutate();
+                if (on) chip.setTint(cyanText);
+                ic.setImageDrawable(chip);
+            } else {
+                ic.setImageDrawable(Icons.get(a, icon(s), Icons.Ink.NORMAL));
+            }
+        } else if (s != null) {
+            Drawable d = Icons.get(a, icon(s), Icons.Ink.NORMAL);
+            if (d != null) {
+                d = d.mutate();
+                d.setTint(on ? cyanText : PUi.col(a, R.color.bn_text_2));
+            }
+            ic.setImageDrawable(d);
+        }
         TextView t = (TextView) l.getChildAt(1);
-        t.setTextColor(PUi.col(a, on ? R.color.bn_on_banana : R.color.bn_text_2));
-        t.setTypeface(PUi.face(on ? 700 : 600));
+        t.setTextColor(on ? cyanText : PUi.col(a, R.color.bn_text));
+        t.setTypeface(PUi.face(on ? 600 : 500));
     }
 
-    // ---- Wide: the sidebar ----
+    // ---- Full-bleed Console 2-column System Settings shell ----
 
-    /** The sidebar at the left of upstream's scrolling column, in the same width and gutter (Ui.page's): Back and "Settings", then the entries in a card
-     *  that reaches down to the page's bottom gutter, the room shared out among its entries (a short window scrolls it as before) */
+    /**
+     * Builds the full-bleed landscape Console System Settings shell:
+     * Top bar (ExyDeck logo + System Settings < | status) -> Middle (240dp flat sidebar | hairline | right ScrollView) -> Bottom bar (B Back | A Select).
+     */
     private static void sidebar(Activity a, LinearLayout content) {
         if (!(content.getParent() instanceof ScrollView) || !(content.getParent().getParent() instanceof FrameLayout)) return;
         ScrollView scroll = (ScrollView) content.getParent();
         FrameLayout frame = (FrameLayout) scroll.getParent();
         int at = frame.indexOfChild(scroll);
-        View scrim = at + 1 < frame.getChildCount() ? frame.getChildAt(at + 1) : null;   // Ui.page's scrim under the status bar, above both
+        View scrim = at + 1 < frame.getChildCount() ? frame.getChildAt(at + 1) : null;
+        if (scrim != null) scrim.setVisibility(View.GONE);
+
+        // Detach upstream's ScrollView so we can mount it inside our full-bleed 2-column shell
+        frame.removeView(scroll);
+
+        boolean dark = Themes.isDark(a);
+        LinearLayout shell = new LinearLayout(a);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(PUi.col(a, R.color.bn_bg));
+
+        // 1. Top bar
+        shell.addView(ExyDeckHome.settingsTopBar(a, () -> back(a)), PUi.fill());
+
+        // 2. Middle 2-column split (fills height between top bar and footer)
+        LinearLayout split = new LinearLayout(a);
+        split.setOrientation(LinearLayout.HORIZONTAL);
+        shell.addView(split, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Left sidebar (flat hairline-separated rows, NO Peanuts rounded card)
         ScrollView side = new Side(a);
-        side.setClipToPadding(false);
         side.setVerticalScrollBarEnabled(false);
         side.setFillViewport(true);
-        LinearLayout col = new LinearLayout(a);
-        col.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout h = PUi.row(a);
-        h.setMinimumHeight(PUi.dp(a, 48));
-        h.addView(PUi.back(a, v -> back(a)));
-        TextView title = PUi.title(a, "Settings");
-        title.setAccessibilityHeading(true);
-        title.setPadding(PUi.dp(a, 12), 0, 0, 0);
-        h.addView(title, PUi.weight());
-        col.addView(h);
-        LinearLayout card = PUi.listCard(a);
-        int p = PUi.dp(a, 5);
-        card.setPadding(p, p, p, p);
-        for (SettingsSections.Section s : SettingsSections.ALL) {
+        side.setBackgroundColor(PUi.col(a, R.color.bn_bg));
+        LinearLayout sideCol = new LinearLayout(a);
+        sideCol.setOrientation(LinearLayout.VERTICAL);
+        sideCol.setPadding(PUi.dp(a, 14), PUi.dp(a, 10), PUi.dp(a, 12), PUi.dp(a, 10));
+
+        int divCol = ExyDeckHome.rowDivider(a);
+        for (int i = 0; i < SettingsSections.ALL.size(); i++) {
+            SettingsSections.Section s = SettingsSections.ALL.get(i);
             View e = entry(a, s, v -> picked(v, s.key));
             entries.add(e);
-            PUi.add(card, e, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            sideCol.addView(e, PUi.fill());
+            if (i < SettingsSections.ALL.size() - 1) {
+                View d = new View(a);
+                d.setBackgroundColor(divCol);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, PUi.dp(a, 1)));
+                dlp.leftMargin = dlp.rightMargin = PUi.dp(a, 8);
+                sideCol.addView(d, dlp);
+            }
         }
-        PUi.add(col, card, 6, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        side.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(PUi.dp(a, SIDEBAR_DP), ViewGroup.LayoutParams.MATCH_PARENT);
-        frame.addView(side, at + 1, sp);
-        scroll.setOnApplyWindowInsetsListener((v, in) -> {   // Ui.page's gutter and width, the sidebar in its left part
+        side.addView(sideCol, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        split.addView(side, new LinearLayout.LayoutParams(PUi.dp(a, 240), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Thin vertical divider between sidebar and right pane
+        View vDiv = new View(a);
+        vDiv.setBackgroundColor(ExyDeckHome.hairline(a));
+        split.addView(vDiv, new LinearLayout.LayoutParams(Math.max(1, PUi.dp(a, 1)), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Right detail pane (clean elevated subtle tint, generous horizontal padding)
+        scroll.setBackgroundColor(dark ? 0xFF242424 : 0xFFF4F4F4);
+        scroll.setPadding(PUi.dp(a, 28), PUi.dp(a, 18), PUi.dp(a, 28), PUi.dp(a, 20));
+        scroll.setOnApplyWindowInsetsListener((v, in) -> in);   // insets handled by outer shell
+        split.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        // 3. Bottom footer bar ("B Back", "A Select")
+        shell.addView(ExyDeckHome.footerBar(a, "B", "Back", () -> back(a), "A", "Select", null), PUi.fill());
+
+        frame.addView(shell, at, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        shell.setOnApplyWindowInsetsListener((v, in) -> {
             Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            int w = a.getResources().getDisplayMetrics().widthPixels;
-            int gutter = PUi.dp(a, a.getResources().getConfiguration().screenWidthDp < 360 ? 16 : 20);
-            int edge = Math.max(gutter, (w - i.left - i.right - PUi.dp(a, PAGE_DP)) / 2);
-            v.setPadding(edge + i.left + PUi.dp(a, SIDEBAR_DP + 18), i.top + PUi.dp(a, 8), edge + i.right, i.bottom + PUi.dp(a, 24));
-            side.setPadding(0, i.top + PUi.dp(a, 8), 0, i.bottom + PUi.dp(a, 24));
-            if (sp.leftMargin != edge + i.left) { sp.leftMargin = edge + i.left; side.setLayoutParams(sp); }
-            if (scrim != null && scrim.getLayoutParams() != null && scrim.getLayoutParams().height != i.top) { scrim.getLayoutParams().height = i.top; scrim.requestLayout(); }
+            v.setPadding(i.left, i.top, i.right, Math.min(i.bottom, PUi.dp(a, 6)));
             return in;
         });
-        frame.requestApplyInsets();
+        shell.requestApplyInsets();
     }
 
     // ---- The D-pad between the sidebar and the page (wide) ----

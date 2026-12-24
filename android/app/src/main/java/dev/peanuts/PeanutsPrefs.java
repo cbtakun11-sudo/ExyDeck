@@ -286,9 +286,20 @@ public final class PeanutsPrefs {
     public static boolean hapticsOff(Context c) { return of(c).getBoolean("haptics_off", false); }
     public static void hapticsOff(Context c, boolean off) { of(c).edit().putBoolean("haptics_off", off).apply(); }
     /** Settings > Library > Motion: false (default) = the launcher's animations follow the system's animator scale, true = fades and the progress fill only */
-    /** Settings › App › Look › Theme (dev.peanuts.ui.Themes): the theme's key, "classic" when none was chosen */
-    public static String theme(Context c) { return of(c).getString("theme", "classic"); }
+    /** Settings › App › Look › Theme (dev.peanuts.ui.Themes): "exydeck" by default in ExyDeck */
+    public static String theme(Context c) { return of(c).getString("theme", "exydeck"); }
     public static void theme(Context c, String key) { of(c).edit().putString("theme", key).commit(); }
+
+    /** Settings › Exynos › Auto Xclipse game presets: on by default (commit so :game reads immediately) */
+    public static boolean exynosAutoPresets(Context c) { return of(c).getBoolean("exynos_auto_presets", true); }
+    public static void exynosAutoPresets(Context c, boolean on) { of(c).edit().putBoolean("exynos_auto_presets", on).commit(); }
+
+    /** Settings › Exynos › Performance mode: "balanced" (default), "performance" or "battery" */
+    public static String exynosPerfMode(Context c) {
+        String m = of(c).getString("exynos_perf_mode", "balanced");
+        return "performance".equals(m) || "battery".equals(m) ? m : "balanced";
+    }
+    public static void exynosPerfMode(Context c, String mode) { of(c).edit().putString("exynos_perf_mode", mode).commit(); }
     /** Game options › Pictures (dev.peanuts.ui.GamePictures): the game a picture is being picked for, so a pick survives Android making the app anew */
     public static String pictureFor(Context c) { return of(c).getString("picture_for", null); }
     public static void pictureFor(Context c, String titleId) { of(c).edit().putString("picture_for", titleId).apply(); }
@@ -321,8 +332,8 @@ public final class PeanutsPrefs {
     /** Home's Sort: true (default) = Ready, Build needed and Not supported yet stay apart in All, the order applies inside each; false = one list */
     public static boolean librarySortGrouped(Context c) { return of(c).getBoolean("library_sort_grouped", true); }
     public static void librarySortGrouped(Context c, boolean on) { of(c).edit().putBoolean("library_sort_grouped", on).apply(); }
-    /** Home's view (the View button, Settings › App › Look › Home view): "grid" (default), "row", "compact", "carousel" or "covers" (dev.peanuts.ui.HomeViews) */
-    public static String homeView(Context c) { return of(c).getString("home_view", "grid"); }
+    /** Home's view (the View button, Settings › App › Look › Home view): "row" (ExyDeck default console shelf), "grid", "compact", "carousel" or "covers" */
+    public static String homeView(Context c) { return of(c).getString("home_view", "row"); }
     public static void homeView(Context c, String key) { of(c).edit().putString("home_view", key).apply(); }
 
     /** Columns a pinch added to (or took from) a view's grid, by view key (Grid, Covers) */

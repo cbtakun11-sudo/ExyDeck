@@ -68,14 +68,15 @@ static inline void vksx_remove(vksx *ix, uint32_t i, uint64_t lo, uint64_t hi) {
     if (!vksx_cells(ix, lo, hi, &c0, &c1)) { vksx_drop(ix->wide, &ix->nwide, i); return; }
     for (uint64_t c = c0; c <= c1; c++) { vksx_cell *s = vksx_find(ix, c); if (s) vksx_drop(s->pos, &s->n, i); }
 }
-static inline void vksx_clear(vksx *ix) {
-    for (uint32_t i = 0; i < ix->tcap; i++) { ix->t[i].cell = VKSX_FREE; ix->t[i].n = 0; }
-    ix->tn = ix->nwide = 0; ix->all = 0;
-}
 static inline void vksx_free(vksx *ix) {
     for (uint32_t i = 0; i < ix->tcap; i++) free(ix->t[i].pos);
     free(ix->t); free(ix->wide);
     ix->t = NULL; ix->wide = NULL; ix->tcap = ix->tn = ix->nwide = ix->wcap = 0; ix->all = 0;
+}
+static inline void vksx_clear(vksx *ix) {
+    if (ix->tcap > 4096 && ix->tn * 8 < ix->tcap) { vksx_free(ix); return; }
+    for (uint32_t i = 0; i < ix->tcap; i++) { ix->t[i].cell = VKSX_FREE; ix->t[i].n = 0; }
+    ix->tn = ix->nwide = 0; ix->all = 0;
 }
 // Marks in bits ((n + 63) / 64 words) every position of 0..n whose span may overlap [a, b). Every position is marked when the index cannot tell (an empty or wrapped range,
 // a failed allocation) and when the candidates are a quarter of n or more: walking the whole array then costs no more than walking them. A range wider than the table
@@ -87,19 +88,21 @@ static inline void vksx_query(const vksx *ix, uint64_t a, uint64_t b, uint32_t n
     if (b > a && !ix->all) {
         uint64_t c0 = a >> ix->shift, c1 = (b - 1) >> ix->shift;
         for (uint32_t j = 0; j < ix->nwide; j++) if (ix->wide[j] < n) bits[ix->wide[j] >> 6] |= 1ull << (ix->wide[j] & 63);
-        if (c1 - c0 >= ix->tcap) {
-            for (uint32_t s = 0; s < ix->tcap; s++) {
-                const vksx_cell *x = &ix->t[s];
-                if (x->cell == VKSX_FREE || x->cell < c0 || x->cell > c1) continue;
-                for (uint32_t j = 0; j < x->n; j++) if (x->pos[j] < n) bits[x->pos[j] >> 6] |= 1ull << (x->pos[j] & 63);
-                k += x->n;
-            }
-        } else {
-            for (uint64_t c = c0; c <= c1; c++) {
-                const vksx_cell *x = vksx_find(ix, c);
-                if (!x) continue;
-                for (uint32_t j = 0; j < x->n; j++) if (x->pos[j] < n) bits[x->pos[j] >> 6] |= 1ull << (x->pos[j] & 63);
-                k += x->n;
+        if (ix->tn) {
+            if (c1 - c0 >= ix->tcap) {
+                for (uint32_t s = 0; s < ix->tcap; s++) {
+                    const vksx_cell *x = &ix->t[s];
+                    if (x->cell == VKSX_FREE || x->cell < c0 || x->cell > c1) continue;
+                    for (uint32_t j = 0; j < x->n; j++) if (x->pos[j] < n) bits[x->pos[j] >> 6] |= 1ull << (x->pos[j] & 63);
+                    k += x->n;
+                }
+            } else {
+                for (uint64_t c = c0; c <= c1; c++) {
+                    const vksx_cell *x = vksx_find(ix, c);
+                    if (!x) continue;
+                    for (uint32_t j = 0; j < x->n; j++) if (x->pos[j] < n) bits[x->pos[j] >> 6] |= 1ull << (x->pos[j] & 63);
+                    k += x->n;
+                }
             }
         }
         if (4 * k < n) return;

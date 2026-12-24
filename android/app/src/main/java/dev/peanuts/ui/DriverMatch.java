@@ -16,7 +16,9 @@ final class DriverMatch {
     private DriverMatch() {}
 
     static final String MALI = "mali";
+    static final String XCLIPSE = "xclipse";
     private static final Pattern ARM_GPU = Pattern.compile("(?i)\\b(?:mali|immortalis)\\b");
+    private static final Pattern XCLIPSE_GPU = Pattern.compile("(?i)\\bxclipse\\b");
     private static final Pattern FAMILY = Pattern.compile("(?i)(?<![0-9a-z])(?:adreno[ _-]?)?a?([678])xx(?![0-9a-z])");   // a8xx, 7XX, Adreno 8xx
     // a model needs its "A" or "Adreno": a bare 840 is as often Qualcomm's driver version
     private static final Pattern MODEL = Pattern.compile("(?i)(?<![0-9a-z])(?:adreno(?:\\s*\\(tm\\))?[ _-]?a?|a)([678])\\d\\d(?![0-9])");
@@ -50,7 +52,9 @@ final class DriverMatch {
 
     /** One file's families: its own name, else (when no file of the release names one) the release's name, its notes, the repository's name */
     static TreeSet<String> forFile(String file, List<String> releaseFiles, String release, String notes, String repo) {
-        if (file.toLowerCase(Locale.ROOT).contains("panvk")) return new TreeSet<>(List.of(MALI));   // mali-panvk-..., panvk_faux123_..., Mesa-PanVK-...
+        String lower = file.toLowerCase(Locale.ROOT);
+        if (lower.contains("panvk")) return new TreeSet<>(List.of(MALI));   // mali-panvk-..., panvk_faux123_..., Mesa-PanVK-...
+        if (lower.contains("xclipse") || "JimVulkan/radv-xclipse".equals(repo)) return new TreeSet<>(List.of(XCLIPSE));
         TreeSet<String> own = families(file.replaceAll("(?i)\\.zip$", ""));
         if (!own.isEmpty()) return own;
         if ("Balemuni/Balemunis-Aurora".equals(repo)) return new TreeSet<>(List.of("6xx", "7xx", "8xx"));
@@ -65,6 +69,7 @@ final class DriverMatch {
     static String family(String gpuName) {
         if (gpuName == null) return null;
         if (ARM_GPU.matcher(gpuName).find()) return MALI;
+        if (XCLIPSE_GPU.matcher(gpuName).find()) return XCLIPSE;
         Matcher m = Pattern.compile("(?i)adreno\\D*([678])\\d\\d").matcher(gpuName);
         return m.find() ? m.group(1) + "xx" : null;
     }
@@ -74,6 +79,7 @@ final class DriverMatch {
         List<String> l = new java.util.ArrayList<>(families);
         if (l.isEmpty()) return "";
         if (families.contains(MALI)) return "Mali and Immortalis";
+        if (families.contains(XCLIPSE)) return "Samsung Xclipse";
         if (l.size() == 1) return "Adreno " + l.get(0);
         return "Adreno " + String.join(", ", l.subList(0, l.size() - 1)) + " and " + l.get(l.size() - 1);
     }

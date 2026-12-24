@@ -349,12 +349,26 @@ static void steps_check(int which) {
     munmap(base, len);
 }
 
+// Verify fb_find never reads past file_image_len into .bss (Story of Seasons has >1.6 GiB of .bss holding live placed GPU pools)
+static void bss_guard_check(void) {
+    size_t fl = 0x10000, len = 0x40000;
+    uint8_t *base = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    assert(base != MAP_FAILED);
+    assert(mprotect(base + fl, len - fl, PROT_NONE) == 0);
+    g_nmod = 1; strcpy(g_mod[0].name, "main"); strcpy(g_mod[0].build_id, "64da1f5fc96186983970b193056255ea");
+    g_mod[0].base = base; g_mod[0].size = len; g_mod[0].text_end = 0x4000; g_mod[0].ro_off = 0x4000;
+    g_mod[0].data_off = 0x8000; g_mod[0].file_image_len = fl; g_mod[0].key_page_off = len - 0x4000;
+    assert(dm_fps_lock_rates() == 0 && !dm_fps_lock_engine());
+    munmap(base, len);
+}
+
 int main(void) {
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { steps_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     sead_rate_check();
     { pid_t p = fork(); assert(p >= 0); if (!p) { thermal_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }   // PEANUTS: thermal_check
     { pid_t p = fork(); assert(p >= 0); if (!p) { step_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     { pid_t p = fork(); assert(p >= 0); if (!p) { limit_state_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
+    { pid_t p = fork(); assert(p >= 0); if (!p) { bss_guard_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     // Each process starts the production one-time initialization with a fresh build and target.
     for (int i = 0; i < 25; i++) {   // PEANUTS: 25 (case 22, FC 27 1.8d.f570; 23, a malformed fps_lock row; 24, FPSLocker rows first)
         pid_t p = fork(); assert(p >= 0);

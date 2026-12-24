@@ -198,17 +198,36 @@ final class HomeShelf extends ViewGroup implements FocusGlide.Part {
 
     @Override public float focusRadius() { return ThemeParts.radius(getContext(), ThemeParts.Part.COVER, PUi.dp(getContext(), 16)); }
 
-    /** The frame round the chosen cover, 4 dp outside it (as a grid cover's), while a controller is on the strip */
+    /** The frame round the chosen cover, 4 dp outside it: PadFocus frame for controller, crisp cyan console outline for touch */
     @Override protected void dispatchDraw(Canvas c) {
         super.dispatchDraw(c);
-        if (frame == null || !isFocused() || isInTouchMode() || covers.isEmpty()) return;
+        if (covers.isEmpty()) return;
         View v = covers.get(sel);
         float s = big * v.getScaleX(), x = v.getLeft() + v.getTranslationX() + v.getPivotX() * (1 - v.getScaleX()), y = v.getTop() + v.getTranslationY() + v.getPivotY() * (1 - v.getScaleY());
-        int out = PUi.dp(getContext(), 4);
-        fr.set(Math.round(x) - out, Math.round(y) - out, Math.round(x + s) + out, Math.round(y + s) + out);
-        frame.setBounds(fr);
-        frame.draw(c);
+        if (frame != null && isFocused() && !isInTouchMode()) {
+            int out = PUi.dp(getContext(), 4);
+            fr.set(Math.round(x) - out, Math.round(y) - out, Math.round(x + s) + out, Math.round(y + s) + out);
+            frame.setBounds(fr);
+            frame.draw(c);
+            return;
+        }
+        String theme = Themes.current(getContext());
+        if (Themes.EXYDECK.equals(theme) || Themes.EXYDECK_DARK.equals(theme)) {
+            if (touchRing == null) {
+                touchRing = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                touchRing.setStyle(android.graphics.Paint.Style.STROKE);
+            }
+            touchRing.setColor(PUi.col(getContext(), dev.nxnative.android.R.color.bn_accent));
+            float stroke = PUi.dp(getContext(), 3);
+            touchRing.setStrokeWidth(stroke);
+            float pad = PUi.dp(getContext(), 3);
+            touchRect.set(x - pad, y - pad, x + s + pad, y + s + pad);
+            float rad = focusRadius() + PUi.dp(getContext(), 2);
+            c.drawRoundRect(touchRect, rad, rad, touchRing);
+        }
     }
+    private android.graphics.Paint touchRing;
+    private final RectF touchRect = new RectF();
 
     @Override protected void onFocusChanged(boolean gained, int direction, android.graphics.Rect previous) {
         super.onFocusChanged(gained, direction, previous);

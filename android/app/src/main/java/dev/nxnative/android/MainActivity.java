@@ -300,22 +300,33 @@ public final class MainActivity extends Activity {
                 "Settings (X)", dev.peanuts.ui.BottomScreen.settingsGlyph(this, 14), v -> page(true)));
         bar.addView(dev.peanuts.users.ProfileButton.make(this, () -> page(true)));   // the user playing now, with two users or more: Profile and switching (dev.peanuts.users)
     }
+
+    /** ExyDeck console dock helper: opens Settings directly on a named section (e.g. "exynos", "library", "help") or the default overview. */
+    public void openSettingsSection(String section) {
+        page(true);
+        if (section != null && !section.isEmpty()) dev.peanuts.ui.SettingsPage.go(this, section);
+    }
     // PEANUTS end
 
     private void buildHome(LinearLayout content) {
         overlayRow = null;
-        // PEANUTS begin: one bar at the top right (dev.peanuts.ui.HomeBar): the library's Find, Sort, View and Build all and the app's update
-        // (dev.peanuts.ui.Library.headerTools; on a phone held upright the library's are the dock's), then FAQ and Settings. Screens off is on the Builds page, where builds are
-        LinearLayout trailing = dev.peanuts.ui.Library.headerTools(this);
-        headerButtons(trailing);
-        // PEANUTS end
-        content.addView(dev.peanuts.ui.Library.homeHeader(Ui.header(this, Ui.badge(this, 44), "Peanuts Native", Prefs.buildId(), trailing)));   // the build identifier under the title (Prefs.buildId, the part of the overlay's build tag after the app's name), so a screenshot of Home names its build; Settings › About has the full tag   // PEANUTS: rebrand; homeHeader: the build line is no focus stop
+        // ExyDeck: full-bleed landscape console canvas (only system bar / cutout insets, no Peanuts header or pill bar)
+        if (content.getParent() instanceof android.widget.ScrollView) {
+            android.widget.ScrollView sv = (android.widget.ScrollView) content.getParent();
+            sv.setPadding(0, 0, 0, 0);
+            sv.setOnApplyWindowInsetsListener((v, in) -> {
+                android.graphics.Insets i = in.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                int bot = Math.min(i.bottom, dp(6));
+                v.setPadding(i.left, i.top, i.right, bot);
+                return in;
+            });
+            sv.requestApplyInsets();
+        }
         dev.peanuts.ui.BottomScreen.home(this, () -> page(true));   // PEANUTS: bottom screen (dev.peanuts.ui.BottomScreen)
         Ondevice.attach(this, content, content.getChildCount());   // a game being prepared and its progress (hidden when there is none)
-        fixGap(content, Ui.GAP);
         gameBox = new LinearLayout(this);
         gameBox.setOrientation(LinearLayout.VERTICAL);
-        Ui.add(content, gameBox, 16);
+        content.addView(gameBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         refresh();
     }
 
@@ -1628,9 +1639,13 @@ public final class MainActivity extends Activity {
 
     private void start(Game g) {
         // PEANUTS begin: recommend Turnip before a system-driver launch, or warn before a known bad driver build's, each with a one-launch bypass.
-        if (GpuDriver.launchesSystem(this, g.titleId) && Readiness.customDriversFit(Prefs.facts(this, Recommend.SYSTEM))) {   // only where a custom driver can load: a Mali, Xclipse or PowerVR GPU has its system driver alone
-            new dev.peanuts.ui.Sheet(this).setTitle("Turnip recommended")
-                    .setMessage("You're about to play with the system GPU driver. We recommend Turnip for better game compatibility and stability."
+        java.util.Map<String, String> sysFacts = Prefs.facts(this, Recommend.SYSTEM);
+        boolean xclipseSys = GpuDriver.launchesSystem(this, g.titleId) && dev.peanuts.ui.XclipseDriver.xclipse(sysFacts);
+        if (GpuDriver.launchesSystem(this, g.titleId) && (Readiness.customDriversFit(sysFacts) || xclipseSys)) {   // where a custom driver can load (Adreno: Turnip; Xclipse: RADV)
+            new dev.peanuts.ui.Sheet(this).setTitle(xclipseSys ? "RADV for Xclipse recommended" : "Turnip recommended")
+                    .setMessage((xclipseSys
+                            ? "You're about to play with Samsung's system GPU driver, which lacks placed memory maps (black screen) and BC4-BC7 textures. We recommend RADV for Xclipse for playable graphics and stability."
+                            : "You're about to play with the system GPU driver. We recommend Turnip for better game compatibility and stability.")
                             + (GpuDriver.selected(this, g.titleId) != null ? "\n\nAn extra driver setting is forcing the system driver. Change that setting to use your selected driver." : ""))
                     .setPositiveButton("Choose driver", (d, w) -> {
                         gameSettings(g);

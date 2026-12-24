@@ -21,6 +21,52 @@
     <attr name="pnDangerTint" format="color" />
     <attr name="pnWarnTint" format="color" />
 
+    <!-- ExyDeck Light: exact clean console light grey (#EBEBEB), crisp white surfaces, electric cyan focus (#00B4D8) -->
+    <style name="PeanutsColors.ExyDeck" parent="">
+        <item name="pnBg">#FFEBEBEB</item>
+        <item name="pnCard">#FFFFFFFF</item>
+        <item name="pnCardStroke">#FFD4D4D4</item>
+        <item name="pnTint">#FFE0E0E0</item>
+        <item name="pnBanana">#FF00B4D8</item>
+        <item name="pnBananaDeep">#FF0096C7</item>
+        <item name="pnOnBanana">#FFFFFFFF</item>
+        <item name="pnText">#FF222222</item>
+        <item name="pnText2">#FF666666</item>
+        <item name="pnAccent">#FF0098D4</item>
+        <item name="pnLeaf">#FF2E8B57</item>
+        <item name="pnOnLeaf">#FFFFFFFF</item>
+        <item name="pnDanger">#FFE53935</item>
+        <item name="pnDangerTint">#FFFDECEC</item>
+        <item name="pnWarnTint">#FFFFF3D6</item>
+        <item name="android:textColorPrimary">#FF222222</item>
+        <item name="android:textColorSecondary">#FF666666</item>
+        <item name="android:textColorAlertDialogListItem">#FF222222</item>
+        <item name="android:colorControlNormal">#FF666666</item>
+    </style>
+
+    <!-- ExyDeck Dark: exact clean console dark charcoal (#2B2B2B), elevated slate surfaces, bright cyan focus (#00C2E8) -->
+    <style name="PeanutsColors.ExyDeckDark" parent="">
+        <item name="pnBg">#FF2B2B2B</item>
+        <item name="pnCard">#FF383838</item>
+        <item name="pnCardStroke">#FF4A4A4A</item>
+        <item name="pnTint">#FF333333</item>
+        <item name="pnBanana">#FF00C2E8</item>
+        <item name="pnBananaDeep">#FF009EC4</item>
+        <item name="pnOnBanana">#FF111111</item>
+        <item name="pnText">#FFF4F4F4</item>
+        <item name="pnText2">#FFB0B0B0</item>
+        <item name="pnAccent">#FF00D4FF</item>
+        <item name="pnLeaf">#FF5ED8A2</item>
+        <item name="pnOnLeaf">#FF0E2418</item>
+        <item name="pnDanger">#FFFF5252</item>
+        <item name="pnDangerTint">#FF3D2224</item>
+        <item name="pnWarnTint">#FF38301B</item>
+        <item name="android:textColorPrimary">#FFF4F4F4</item>
+        <item name="android:textColorSecondary">#FFB0B0B0</item>
+        <item name="android:textColorAlertDialogListItem">#FFF4F4F4</item>
+        <item name="android:colorControlNormal">#FFB0B0B0</item>
+    </style>
+
     <style name="PeanutsColors.Classic" parent="">
         <item name="pnBg">@color/pn_classic_bg</item>
         <item name="pnCard">@color/pn_classic_card</item>

@@ -104,21 +104,9 @@ public final class Backdrop {
         c.save();
         c.scale(d, d);
         c.translate(-ox, -oy);
-        switch (k) {
-            case Themes.AURORA: aurora(c, fw, fh, t); break;
-            case Themes.CONTOURS: contours(c, fw, fh); break;
-            case Themes.HORIZON: horizon(c, fw, fh, hz, t); break;
-            case Themes.PAPER: paper(c, ox, oy, vw, vh, d); break;
-            case Themes.BLACK: FILL.setColor(0xFF000000); c.drawRect(ox, oy, ox + vw, oy + vh, FILL); break;
-            case Themes.MONO: mono(c, ox, oy, fw, fh, vw, vh, d, t); break;
-            case Themes.FROST: frost(c, ox, oy, fw, fh, vw, vh, d, t); break;
-            case Themes.IRIDESCENT: iridescent(c, ox, oy, fw, fh, vw, vh, d, t); break;
-            case Themes.GLASS: lens(c, ox, oy, fw, fh, vw, vh, t); break;
-            case Themes.GAMEART: GameArt.paint(c, ctx, ox, oy, vw, vh); break;
-            case Themes.CUSTOM: CustomTheme.paint(c, ctx, ox, oy, fw, fh, vw, vh); break;
-            case Themes.WINTER: Winter.paint(c, ox, oy, fw, fh, hz, vw, vh, t); break;
-            default: break;
-        }
+        FILL.setShader(null);
+        FILL.setColor(Themes.EXYDECK_DARK.equals(k) ? 0xFF2B2B2B : 0xFFEBEBEB);
+        c.drawRect(ox, oy, ox + vw, oy + vh, FILL);
         c.restore();
     }
 

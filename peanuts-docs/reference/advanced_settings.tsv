@@ -398,7 +398,7 @@ DM_VK_FSR3_OUT	developer	Graphics			text			both
 DM_VK_FSR3_SHARP	developer	Graphics			text			both						
 DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both						
 DM_VK_FSR_SHARP	developer	Graphics			text			both						
-DM_VK_GATE_EVENT	developer	Graphics			text			both						
+DM_VK_GATE_EVENT	developer	Graphics			text		0 on RADV, 1 on other drivers	both						
 DM_VK_GIVEBACK_ASYNC	developer	Graphics			text			both						
 DM_VK_GMEM_BYPASS	developer	Graphics			text		On	both						
 DM_VK_GMEM_REACH	developer	Diagnostics			text			both						
@@ -536,10 +536,11 @@ DM_VK_PSO_PREP_GUARD	developer	Memory			text			both
 DM_VK_PSO_PREP_MIN_AVAIL_MB	developer	Memory			text			both						
 DM_VK_PSO_PREP_THREADS	developer	Performance			text			both						
 DM_VK_PSO_SLOTS	developer	Performance			text		1 with Turnip, 4 with other drivers	both						
-DM_VK_PUSH_DELTA	developer	Diagnostics			text		1 on Turnip and Qualcomm, 0 on other drivers	both						
+DM_VK_PUSH_DELTA	developer	Diagnostics			text		1 on Turnip, Qualcomm and RADV, 0 on other drivers	both						
 DM_VK_PUSH_DESC	developer	Diagnostics			text		Per profile: 0 (off) with Qualcomm's driver before 512.800 when the game profile asks for it, 1 (on) otherwise	both						
 DM_VK_QS_TRACE	developer	Diagnostics			text			both						
 DM_VK_QUAD_SHFL	developer	Graphics			text		1 with Turnip, 0 with other drivers	both						
+DM_VK_RADV_BC4_BC3	developer	Graphics			text			both						
 DM_VK_RANGE_WATCH	developer	Diagnostics			text			both						
 DM_VK_RANGE_WATCH_FRAMES	developer	Diagnostics			text			both						
 DM_VK_RAW32	developer	Graphics			text			both						
@@ -611,14 +612,14 @@ DM_VK_TEX_STATS_LINES	developer	Diagnostics			text			both
 DM_VK_TEX_STATS_TABLE	developer	Diagnostics			text			both						
 DM_VK_TEX_TRACK	developer	Diagnostics			text			both						
 DM_VK_TILED_WB	developer	Diagnostics			text			both						Rendered texture storage A/B test
-DM_VK_TL_HOST	developer	Graphics			text			both						
+DM_VK_TL_HOST	developer	Graphics			text		0 on RADV, probed on other drivers	both						
 DM_VK_TL_POLL	developer	Diagnostics			text			both						
 DM_VK_TS_LOG	developer	Diagnostics			text			both						
 DM_VK_TU_FLUSHALL	developer	Graphics			text			both						
 DM_VK_TU_UBWC_HINT	developer	Graphics			text			both						
 DM_VK_UBWC	developer	Graphics			text			both						
 DM_VK_UBWC_RAWVIEW	developer	Graphics			text			both						
-DM_VK_UB_DEFER	developer	Graphics			text			both						
+DM_VK_UB_DEFER	developer	Graphics			text		0 on RADV, 1 on other drivers	both						
 DM_VK_UB_DEFER_OUTSIDE	developer	Graphics			text			both						
 DM_VK_UB_INC	developer	Graphics			text			both						
 DM_VK_UB_PEEK	developer	Diagnostics			text			both						

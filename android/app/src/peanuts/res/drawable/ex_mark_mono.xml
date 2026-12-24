@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ExyDeck monochrome mini emblem for console bottom-left footer (DMCA-safe) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M4.5 3.5H19.5A2 2 0 0 1 21.5 5.5V18.5A2 2 0 0 1 19.5 20.5H4.5A2 2 0 0 1 2.5 18.5V5.5A2 2 0 0 1 4.5 3.5Z"
+        android:strokeColor="#FF444444" android:strokeWidth="1.7" android:fillColor="#00000000"/>
+    <path android:pathData="M8 7.5L16 16.5M16 7.5L8 16.5" android:strokeColor="#FF444444" android:strokeWidth="2.1" android:strokeLineCap="round"/>
+</vector>

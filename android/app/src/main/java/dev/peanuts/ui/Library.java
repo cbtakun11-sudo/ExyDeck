@@ -206,7 +206,8 @@ public final class Library {
     private LinearLayout facts;          // the chosen game's facts at the large cover
     private LinearLayout stage;          // Row and Carousel: the strip and its facts, between the tabs and the key bar (stageBox)
     private boolean stageLocked;         // the stage holds the page at its top (stageBox; let go when even the least cover does not fit, fit)
-    private LinearLayout keyBar;         // Row and Carousel on a wide screen with a controller: what A and Y do, at the bottom as on a console's home
+    private LinearLayout keyBar;         // Row and Carousel console bottom bar: ExyDeck mark left, Options and Start hints right
+    private LinearLayout consoleDock;    // ExyDeck 6-button circular console dock below the game strip
     // ---- What a rebuild keeps (the grid is torn down and built again by every render that changes something) ----
     private String shown;   // the signature of what the box shows now (see render); null: build it again whatever it would be
     private final Map<String, View> keyed = new HashMap<>();   // the library's own focusable views by a key that outlives a rebuild ("cover:<title ID>", "chip:<filter>", "find", "hidden")
@@ -1368,7 +1369,7 @@ public final class Library {
             Motion.clear();
             if (lazy != null) { lazy.stop(); lazy = null; }
             tiles.clear(); keyed.clear(); coverOf.clear(); gridPos.clear(); showNow = Collections.emptyList(); shown = null; lastCells = 0; hadNote = false;
-            paneBox = null; chosenCell = null; gridInto = null; shelf = null; shelfCovers = Collections.emptyList(); facts = null; stage = null; keyBar = null; firstCover = null;
+            paneBox = null; chosenCell = null; gridInto = null; shelf = null; shelfCovers = Collections.emptyList(); facts = null; stage = null; keyBar = null; consoleDock = null; firstCover = null;
             stageBox(false);   // and what Home floats over its page: the name bar, the letter rail, the header's and the dock's buttons
             HomeDock.nameBar(frame(), null, null, null);
             LetterRail.show(frame(), null, 0, 0, null);
@@ -1452,11 +1453,16 @@ public final class Library {
         lostKey = null; restoreKey = null;   // the removal above is not a focus lost to restore at the next rebuild
         buildStatus = null; buildBody = null; buildPct = null; buildBar = null; buildGoOn = null; coverPill = null; coverMark = null; coverWords = null; factsBuild = null;
         firstCover = null;
-        shelf = null; shelfCovers = Collections.emptyList(); facts = null; stage = null; keyBar = null;
-        stageBox(false);   // shelf() takes the window's height for Row and Carousel again
+        shelf = null; shelfCovers = Collections.emptyList(); facts = null; stage = null; keyBar = null; consoleDock = null;
+        stageBox(false);
         HomeDock.nameBar(frame(), null, null, null);
         if (ondeviceCard != null && ondeviceCard.getParent() instanceof ViewGroup) ((ViewGroup) ondeviceCard.getParent()).removeView(ondeviceCard);
         shown = sig;
+
+        // ExyDeck dedicated landscape console Home UI (zero Peanuts tabs/pills/grid clutter)
+        exyDeckHome(rows, b, pc);
+        lastCells = rows.size();
+        if (true) return;
 
         // the library's buttons (the header's, or the dock's on a phone upright) and the tabs
         boolean any = !rows.isEmpty();
@@ -1585,6 +1591,254 @@ public final class Library {
         boolean first = lastCells == 0 && !show.isEmpty();   // the games show after an empty library (the first scan ended): they enter as after a filter change
         lastCells = show.size();
         afterRender(chipRow, keep, page, scrollY, user || first, firstRow);
+    }
+
+    /**
+     * ExyDeck full-bleed landscape console Home screen:
+     * <ul>
+     *   <li>Top bar: clock + Wi-Fi + battery left; circular Profile avatar top-right</li>
+     *   <li>Center: cyan focused game title above horizontal uniform square game covers with cyan focus frame + subtle empty slots</li>
+     *   <li>Below covers: 6 circular floating console icons (no text labels)</li>
+     *   <li>Bottom footer: hairline divider, monochrome ExyDeck mark left, "(Y) Game Page" and "(A) Play" right</li>
+     * </ul>
+     */
+    private void exyDeckHome(List<Row> show, Build b, View pc) {
+        box.setPadding(0, 0, 0, 0);
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
+
+        // 1. Top bar (status left, Profile avatar top-right)
+        box.addView(ExyDeckHome.homeTopBar(a, () -> openSection("users")), PUi.fill());
+
+        // Optional slim build progress strip ONLY while a build is actively running
+        if (b != null) {
+            LinearLayout strip = PUi.row(a);
+            strip.setGravity(Gravity.CENTER_VERTICAL);
+            strip.setPadding(PUi.dp(a, 14), PUi.dp(a, 6), PUi.dp(a, 14), PUi.dp(a, 6));
+            strip.setBackground(PUi.round(PUi.col(a, R.color.bn_card), PUi.dp(a, 6), PUi.col(a, R.color.bn_banana), Math.max(1, PUi.dp(a, 1))));
+            String msg = b.failed ? ("Build stopped: " + b.name + " (tap to view)")
+                    : ("Building " + b.name + " · " + b.percent + "% — " + b.detail);
+            buildStatus = PUi.text(a, msg, 13, b.failed ? R.color.bn_danger : R.color.bn_accent, 600);
+            buildStatus.setSingleLine(true);
+            buildStatus.setEllipsize(TextUtils.TruncateAt.END);
+            strip.addView(buildStatus, PUi.weight());
+            strip.setClickable(true);
+            strip.setOnClickListener(Haptics.on(Haptics.Word.CLICK, v -> BuildsPage.open(a, b.titleId)));
+            LinearLayout.LayoutParams slp = PUi.fill();
+            slp.leftMargin = slp.rightMargin = PUi.dp(a, 32);
+            slp.topMargin = PUi.dp(a, 2);
+            box.addView(strip, slp);
+        }
+
+        // 2. Center stage (fills remaining space between top bar and footer, zero vertical scroll)
+        LinearLayout center = new LinearLayout(a);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER_VERTICAL);
+        center.setClipChildren(false);
+        center.setClipToPadding(false);
+        box.addView(center, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Cover size scaled cleanly to landscape height so title + square row + 6 circular buttons sit comfortably above the footer
+        int hDp = Math.max(320, a.getResources().getConfiguration().screenHeightDp);
+        int sqDp = Math.max(118, Math.min(168, Math.round(hDp * 0.36f)));
+        int sqPx = PUi.dp(a, sqDp);
+        int framePadPx = PUi.dp(a, 4);
+        int tileRadiusPx = PUi.dp(a, 3);
+        int sidePadPx = PUi.dp(a, 36);
+
+        // Cyan focused game title right above the covers
+        TextView gameTitle = PUi.text(a, "", 20, R.color.bn_accent, 600);
+        gameTitle.setSingleLine(true);
+        gameTitle.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleLp = PUi.fill();
+        titleLp.leftMargin = sidePadPx + framePadPx;
+        titleLp.rightMargin = sidePadPx;
+        titleLp.bottomMargin = PUi.dp(a, 6);
+        center.addView(gameTitle, titleLp);
+
+        // Horizontal uniform square cover strip
+        HorizontalScrollView hsv = new HorizontalScrollView(a);
+        hsv.setHorizontalScrollBarEnabled(false);
+        hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hsv.setClipToPadding(false);
+        hsv.setClipChildren(false);
+        hsv.setPadding(sidePadPx, PUi.dp(a, 2), sidePadPx, PUi.dp(a, 2));
+
+        LinearLayout rowStrip = new LinearLayout(a);
+        rowStrip.setOrientation(LinearLayout.HORIZONTAL);
+        rowStrip.setGravity(Gravity.CENTER_VERTICAL);
+        rowStrip.setClipChildren(false);
+        rowStrip.setClipToPadding(false);
+        hsv.addView(rowStrip, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        center.addView(hsv, PUi.fill());
+
+        // Footer container (updated live whenever focused game changes)
+        FrameLayout footerSlot = new FrameLayout(a);
+
+        // Build clean full-bleed square cover items (NO Peanuts checkmarks/tapes/cards)
+        List<Cover> ks = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        for (Row r : show) {
+            Cover k = cover(r, sqDp, 0, false);
+            ks.add(k);
+            ids.add(r.id());
+        }
+        shelfCovers = ks;
+
+        final int[] selIdx = { ks.isEmpty() ? -1 : HomeViews.indexOf(ids, chosenId) };
+        final List<FrameLayout> wrappers = new ArrayList<>();
+        boolean dark = Themes.isDark(a);
+        int cyanCol = dark ? 0xFF00D8FF : 0xFF00C2E0;
+        int emptyFill = dark ? 0xFF333333 : 0xFFE2E2E2;
+        int emptyStroke = dark ? 0xFF444444 : 0xFFD6D6D6;
+
+        Runnable updateFooterAndTitle = () -> {
+            footerSlot.removeAllViews();
+            if (ks.isEmpty() || selIdx[0] < 0 || selIdx[0] >= ks.size()) {
+                gameTitle.setText(scanning ? "Scanning game folders…" : "Add a game folder in Library");
+                footerSlot.addView(ExyDeckHome.footerBar(a,
+                        "Y", "Library", () -> openSection("library"),
+                        "A", "Settings", () -> openSection(null)),
+                        new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                return;
+            }
+            Cover k = ks.get(selIdx[0]);
+            chosenId = k.r.id();
+            gameTitle.setText(k.name);
+            String playWord = k.plays ? "Play" : (k.building ? "Builds" : "Build");
+            footerSlot.addView(ExyDeckHome.footerBar(a,
+                    "Y", "Game Page", () -> {
+                        Runnable sec = k.secondAction();
+                        if (sec != null) sec.run();
+                    },
+                    "A", playWord, () -> {
+                        Haptics.play(box, k.plays ? Haptics.Word.HEAVY : Haptics.Word.CLICK);
+                        k.tap.run();
+                    }),
+                    new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        };
+
+        Consumer<Integer> selectIndex = idx -> {
+            if (idx < 0 || idx >= wrappers.size()) return;
+            selIdx[0] = idx;
+            for (int i = 0; i < wrappers.size(); i++) {
+                boolean active = (i == idx);
+                FrameLayout w = wrappers.get(i);
+                if (active) {
+                    w.setBackground(PUi.round(Color.TRANSPARENT, PUi.dp(a, 5), cyanCol, PUi.dp(a, 3.5f)));
+                } else {
+                    w.setBackground(PUi.round(Color.TRANSPARENT, PUi.dp(a, 4), Color.TRANSPARENT, PUi.dp(a, 1)));
+                }
+            }
+            updateFooterAndTitle.run();
+            View target = wrappers.get(idx);
+            hsv.post(() -> {
+                int x = target.getLeft() - sidePadPx;
+                hsv.smoothScrollTo(Math.max(0, x), 0);
+            });
+            Cover k = ks.get(idx);
+            bottom(k.r, k.tap, k.hold);
+        };
+
+        int gapPx = PUi.dp(a, 8);
+        for (int i = 0; i < ks.size(); i++) {
+            final int index = i;
+            Cover k = ks.get(i);
+            FrameLayout wrap = new FrameLayout(a);
+            wrap.setPadding(framePadPx, framePadPx, framePadPx, framePadPx);
+            wrap.setClickable(true);
+            wrap.setFocusable(true);
+            wrap.setContentDescription(k.name);
+
+            TextView tile = k.tile;
+            if (tile.getParent() instanceof ViewGroup) ((ViewGroup) tile.getParent()).removeView(tile);
+            tile.setLayoutParams(new FrameLayout.LayoutParams(sqPx, sqPx));
+            tile.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View v, android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), tileRadiusPx);
+                }
+            });
+            tile.setClipToOutline(true);
+            tile.setElevation(PUi.dp(a, 1));
+            wrap.addView(tile);
+
+            wrap.setOnClickListener(v -> {
+                if (selIdx[0] == index) {
+                    Haptics.play(v, k.plays ? Haptics.Word.HEAVY : Haptics.Word.CLICK);
+                    k.tap.run();
+                } else {
+                    Haptics.play(v, Haptics.Word.TICK);
+                    selectIndex.accept(index);
+                }
+            });
+            wrap.setOnLongClickListener(v -> {
+                Haptics.play(v, Haptics.Word.HEAVY);
+                selectIndex.accept(index);
+                Runnable sec = k.secondAction();
+                if (sec != null) sec.run();
+                return true;
+            });
+            wrap.setOnFocusChangeListener((v, has) -> {
+                if (has && selIdx[0] != index) selectIndex.accept(index);
+            });
+            wrap.setOnKeyListener((v, code, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (code == KeyEvent.KEYCODE_BUTTON_Y && ev.getRepeatCount() == 0) {
+                    Haptics.play(v, Haptics.Word.HEAVY);
+                    Runnable sec = k.secondAction();
+                    if (sec != null) sec.run();
+                    return true;
+                }
+                if ((code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) && ev.getRepeatCount() == 0) {
+                    Haptics.play(v, k.plays ? Haptics.Word.HEAVY : Haptics.Word.CLICK);
+                    k.tap.run();
+                    return true;
+                }
+                return false;
+            });
+
+            LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(sqPx + framePadPx * 2, sqPx + framePadPx * 2);
+            if (i > 0) wlp.setMarginStart(gapPx);
+            rowStrip.addView(wrap, wlp);
+            wrappers.add(wrap);
+            if (i == selIdx[0]) {
+                firstCover = wrap;
+                wrap.setFocusedByDefault(true);
+            }
+        }
+
+        // Subtle console empty slots on the right (minimum 5 total slots like the console mockup)
+        int placeholders = Math.max(1, 5 - ks.size());
+        for (int p = 0; p < placeholders; p++) {
+            FrameLayout slot = new FrameLayout(a);
+            slot.setPadding(framePadPx, framePadPx, framePadPx, framePadPx);
+            View empty = new View(a);
+            empty.setBackground(PUi.round(emptyFill, tileRadiusPx, emptyStroke, Math.max(1, PUi.dp(a, 1))));
+            slot.addView(empty, new FrameLayout.LayoutParams(sqPx, sqPx));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(sqPx + framePadPx * 2, sqPx + framePadPx * 2);
+            if (rowStrip.getChildCount() > 0) plp.setMarginStart(gapPx);
+            rowStrip.addView(slot, plp);
+        }
+
+        // 3. 6-button circular console dock centered below covers (ZERO text labels, clean gap above footer line)
+        consoleDock = ExyDeckHome.consoleDock(a,
+                () -> openSection("exynos"),
+                () -> openSection("library"),
+                () -> openSection("help"),
+                () -> openSection(null));
+        LinearLayout.LayoutParams dockLp = PUi.fill();
+        dockLp.topMargin = PUi.dp(a, 14);
+        dockLp.bottomMargin = PUi.dp(a, 12);
+        center.addView(consoleDock, dockLp);
+
+        // 4. Bottom console footer bar
+        box.addView(footerSlot, PUi.fill());
+
+        if (!wrappers.isEmpty()) {
+            selectIndex.accept(Math.max(0, selIdx[0]));
+        } else {
+            updateFooterAndTitle.run();
+        }
     }
 
     /**
@@ -2711,19 +2965,36 @@ public final class Library {
             PUi.add(stage, facts, 12);
             factsKeys = facts;
         }
-        if (!docked() && Pads.connected(a)) {   // a wide screen with a controller: what the keys do, at the bottom, as a console's home says it
+        // ExyDeck 6-button circular console dock below the game strip (Row / Carousel views)
+        consoleDock = ExyDeckHome.consoleDock(a,
+                () -> openSection(null),
+                () -> openSection("exynos"),
+                () -> openSection("library"),
+                () -> openSection("help"));
+        LinearLayout.LayoutParams dlp = PUi.fill();
+        dlp.topMargin = PUi.dp(a, 6);
+        box.addView(consoleDock, dlp);
+
+        if (!docked()) {   // ExyDeck console footer bar on wide screens (both touch and controller)
             keyBar = new LinearLayout(a);
             keyBar.setOrientation(LinearLayout.HORIZONTAL);
-            keyBar.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-            keyBar.setMinimumHeight(PUi.dp(a, 40));
-            keyBar.setBackground(keyBarLine());
+            keyBar.setGravity(Gravity.CENTER_VERTICAL);
+            keyBar.setMinimumHeight(PUi.dp(a, 38));
+            keyBar.setBackground(ExyDeckHome.footerLine(a));
             LinearLayout.LayoutParams klp = PUi.fill();
-            klp.topMargin = PUi.dp(a, 8);
+            klp.topMargin = PUi.dp(a, 4);
             box.addView(keyBar, klp);
         }
         unclip(sh);
         fillFacts(ks.get(at));
         fit(sh, view, beside, upright ? big : Math.round(content * (carousel ? 0.34f : 0.36f)));
+    }
+
+    /** Opens MainActivity Settings optionally scrolled directly to a section (for ExyDeck console dock). */
+    private void openSection(String section) {
+        if (a instanceof dev.nxnative.android.MainActivity) {
+            ((dev.nxnative.android.MainActivity) a).openSettingsSection(section);
+        }
     }
 
     /**
@@ -2751,8 +3022,9 @@ public final class Library {
                     int[] p = new int[2], s = new int[2];
                     pg.getLocationInWindow(p);
                     st.getLocationInWindow(s);
-                    int keys = keyBar != null && keyBar.getParent() != null ? keyBar.getHeight() + PUi.dp(a, 8) : 0;
-                    int avail = pg.getHeight() - pg.getPaddingBottom() - keys - (s[1] - p[1]);
+                    int dockH = consoleDock != null && consoleDock.getParent() != null ? consoleDock.getHeight() + PUi.dp(a, 6) : 0;
+                    int keys = keyBar != null && keyBar.getParent() != null ? keyBar.getHeight() + PUi.dp(a, 6) : 0;
+                    int avail = pg.getHeight() - pg.getPaddingBottom() - dockH - keys - (s[1] - p[1]);
                     if (avail > 0) stH = Math.min(stH, avail);
                 }
                 int room = stH - under - PUi.dp(a, 12);   // a little air above and below the strip (its focus frame grows into it)
@@ -2849,12 +3121,14 @@ public final class Library {
         facts.setGravity(along);
         String p = k.primaryLabel(), q = k.secondLabel();
         Runnable primary = k.tap, second = k.secondAction();
-        if (keyBar != null) {   // the console's footer: what A and Y do for this game
+        if (keyBar != null) {
             keyBar.removeAllViews();
-            keyHint("A", p, primary, k.plays);
-            keyHint("Y", q, second, false);
+            keyHint("Y", q != null ? q : "Game Page", second, false);
+            keyHint("A", p != null ? p : "Play", primary, k.plays);
         }
-        TextView n = PUi.text(a, k.name, upright ? 24 : dual ? 18 : 21, R.color.bn_text, 800);
+        String th = Themes.current(a);
+        int titleCol = (Themes.EXYDECK.equals(th) || Themes.EXYDECK_DARK.equals(th)) ? R.color.bn_accent : R.color.bn_text;
+        TextView n = PUi.text(a, k.name, upright ? 24 : dual ? 18 : 21, titleCol, 800);
         n.setMaxLines(upright ? 2 : 1);   // a wide screen's stage keeps its height whatever the name
         n.setEllipsize(TextUtils.TruncateAt.END);
         n.setGravity(along);

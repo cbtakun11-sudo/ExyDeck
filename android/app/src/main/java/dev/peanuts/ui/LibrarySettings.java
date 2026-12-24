@@ -37,7 +37,7 @@ public final class LibrarySettings {
     public static final int REQ_MOD_FOLDER = 69, REQ_MOD_ZIP = 70;
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static String fontsState;   // "Reading the firmware…" and what came of it, while the rows show
-    private static PUi.Setting keysRow, fontsRow, directNspRow, companionsRow, themeRow, hapticsRow, motionRow, soundsRow, swapRow, tvRow, tvCompanionRow, besideRow, bottomRow, gamesRow, smoothRow, mixAudioRow, devRow, homeViewRow, rescanRow;
+    private static PUi.Setting keysRow, fontsRow, directNspRow, companionsRow, themeRow, hapticsRow, motionRow, soundsRow, swapRow, tvRow, tvCompanionRow, besideRow, bottomRow, gamesRow, smoothRow, mixAudioRow, devRow, homeViewRow, rescanRow, exynosPresetsRow, exynosModeRow;
     private static Activity rowsOf;
     private static boolean rescanAsked;   // Rescan was tapped: its row says what the scan found
 
@@ -49,6 +49,19 @@ public final class LibrarySettings {
         BottomScreen.page(a);   // bottom screen: logo
         PUi.add(content, PUi.section(a, "Library"), 16);
         LinearLayout card = PUi.add(content, PUi.listCard(a), 8);
+        // ExyDeck: Exynos / Xclipse tuning rows (placed into Settings › Exynos by SettingsSections)
+        exynosPresetsRow = new PUi.Setting(a, "", "Auto Xclipse game presets", null)
+                .toggle(a, PeanutsPrefs.exynosAutoPresets(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.exynosAutoPresets(a, on); refreshRows(); });
+        exynosPresetsRow.view.setOnClickListener(v -> exynosPresetsRow.toggle.toggle());
+        card.addView(exynosPresetsRow.view);
+        exynosModeRow = new PUi.Setting(a, "", "Exynos performance mode", v -> {
+            PeanutsPrefs.exynosPerfMode(a, ExyDeckPresets.nextMode(PeanutsPrefs.exynosPerfMode(a)));
+            Haptics.play(v, Haptics.Word.CLICK);
+            refreshRows();
+        }).chevron(a);
+        card.addView(exynosModeRow.view);
+        card.addView(new PUi.Setting(a, "", "Exynos GPU driver", Haptics.on(Haptics.Word.TICK, v -> DriverActivity.open(a)))
+                .value("Manage RADV Xclipse custom Vulkan drivers").chevron(a).view);
         // a row that opens a picker or another screen ticks; Rescan, which acts at once, clicks (Haptics)
         LibraryFolders.rows(a, card);   // each folder a row, then Add folder (issue #546)
         keysRow = new PUi.Setting(a, "🔑", "Keys", Haptics.on(Haptics.Word.TICK, v -> pickKeys(a))).chevron(a);
@@ -80,11 +93,11 @@ public final class LibrarySettings {
                 .value("Delete original dumps of games already built").chevron(a).view);
         String played = dev.peanuts.launch.PlayTime.totalLine(a);   // the total play time of every game (dev.peanuts.launch.PlayTime), once one was played
         if (played != null) { PUi.Setting pr = new PUi.Setting(a, "⏱️", "Played", null).value(played); pr.view.setClickable(false); pr.view.setFocusable(false); card.addView(pr.view); }
-        // Home view (Settings › App › Look): how Home shows the games; the five at once, as the View button held on Home (Library.chooseView)
-        homeViewRow = new PUi.Setting(a, "", "Home view", Haptics.on(Haptics.Word.TICK, v -> Library.chooseView(a, LibrarySettings::refreshRows))).chevron(a);   // no emoji: its tile is the "library" icon (SettingsSections)
-        card.addView(homeViewRow.view);
-        // Theme: the Theme page (dev.peanuts.ui.ThemePage), the chosen theme's name as the value
-        themeRow = new PUi.Setting(a, "🎨", "Theme", Haptics.on(Haptics.Word.TICK, v -> ThemePage.open(a))).chevron(a);
+        // ExyDeck Display mode: simple Light / Dark toggle (no Peanuts theme gallery)
+        homeViewRow = null;
+        themeRow = new PUi.Setting(a, "", "Display mode", null)
+                .toggle(a, Themes.isDark(a), (b, on) -> { Feel.toggled(b, on); Themes.setDark(a, on); });
+        themeRow.view.setOnClickListener(v -> themeRow.toggle.toggle());
         card.addView(themeRow.view);
         // Haptics and Motion: each row is its own switch between two values, System (the default: what Android's settings say) and the quieter one
         hapticsRow = new PUi.Setting(a, "📳", "Haptics", v -> {
@@ -285,12 +298,16 @@ public final class LibrarySettings {
         if (a == null || keysRow == null) return;
         keysRow.value(keysValue(a));
         fontsRow.value(fontsValue(a, "Used by games and companions. Missing characters in Android's fonts can prevent a game from starting."));
+        if (exynosPresetsRow != null) exynosPresetsRow.value(PeanutsPrefs.exynosAutoPresets(a)
+                ? "On: applies verified Xclipse presets (BOTW, NieR, SoS:FoMT) unless overridden in Extra environment"
+                : "Off: uses only your per-game Extra environment and default driver settings");
+        if (exynosModeRow != null) exynosModeRow.value(ExyDeckPresets.modeDetail(PeanutsPrefs.exynosPerfMode(a)));
         if (directNspRow != null) directNspRow.value(PeanutsPrefs.directNsp(a)
                 ? "On: no .nup copy for NSP and XCI"
                 : "Off: imports into a .nup copy");
         if (companionsRow != null) companionsRow.value(companionsValue(a));
         if (homeViewRow != null) homeViewRow.value(HomeViews.NAMES[HomeViews.of(PeanutsPrefs.homeView(a))]);
-        if (themeRow != null) themeRow.value(Themes.name(Themes.current(a)));
+        if (themeRow != null) themeRow.value(Themes.isDark(a) ? "Dark mode" : "Light mode");
         if (hapticsRow != null) hapticsRow.value(PeanutsPrefs.hapticsOff(a) ? "Off. Tap to follow the system's touch feedback setting again."
                 : "System: follows Android's touch feedback setting. Tap to turn the app's own haptics off.");
         if (motionRow != null) motionRow.value(PeanutsPrefs.motionReduced(a) ? "Reduced: fades and progress only. Tap to follow the system's animation setting again."

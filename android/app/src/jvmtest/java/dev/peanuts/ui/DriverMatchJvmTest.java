@@ -87,6 +87,28 @@ public final class DriverMatchJvmTest {
         eq(true, MaliDriver.advice("PanVK X", mali).contains("did not load"));
         eq(false, MaliDriver.advice("PanVK X", java.util.Map.of("gpu.name", "Mali-G77", "driver.custom", "PanVK_X")).contains("did not load"));
         eq(false, MaliDriver.advice("PanVK X", null).contains("did not load"));   // no facts: nothing said about loading
+
+        // XclipseDriver and RADV Xclipse matching: Samsung Xclipse by vendor ID or name; never sends an Xclipse phone to System
+        eq("xclipse", DriverMatch.family("Samsung Xclipse 540"));
+        String radv = "radv-xclipse-27.0.0-devel-1fb017b.zip";
+        TreeSet<String> xclipseFamilies = DriverMatch.forFile(radv, List.of(radv), "RADV Xclipse", "", "JimVulkan/radv-xclipse");
+        eq("[xclipse]", xclipseFamilies);
+        eq("Samsung Xclipse", DriverMatch.words(xclipseFamilies));
+        eq(true, DriverMatch.otherGpu(xclipseFamilies, DriverMatch.family("Adreno 740")));
+        eq(false, DriverMatch.otherGpu(xclipseFamilies, DriverMatch.family("Samsung Xclipse 540")));
+        java.util.Map<String, String> xclipse = new java.util.HashMap<>();
+        xclipse.put("gpu.vendor", "0x144d"); xclipse.put("gpu.name", "Samsung Xclipse 540"); xclipse.put("driver.custom", "");
+        eq(true, XclipseDriver.xclipse(xclipse));
+        eq(true, XclipseDriver.xclipse(java.util.Map.of("gpu.name", "Samsung Xclipse 540")));
+        eq(false, XclipseDriver.xclipse(java.util.Map.of("gpu.vendor", "0x5143", "gpu.name", "Adreno (TM) 740")));
+        eq(false, XclipseDriver.xclipse(null));
+        for (String s : new String[] {XclipseDriver.advice(null, xclipse), XclipseDriver.advice("RADV Xclipse", xclipse), XclipseDriver.advice("RADV Xclipse", java.util.Map.of("gpu.name", "Samsung Xclipse 540", "driver.custom", "radv_xclipse"))}) {
+            eq(false, s.contains("Pick System"));
+            eq(true, s.contains("RADV for Xclipse"));
+        }
+        eq(true, XclipseDriver.advice("RADV Xclipse", xclipse).contains("did not load"));
+        eq(false, XclipseDriver.advice("RADV Xclipse", java.util.Map.of("gpu.name", "Samsung Xclipse 540", "driver.custom", "radv_xclipse")).contains("did not load"));
+        eq(false, XclipseDriver.advice("RADV Xclipse", null).contains("did not load"));
         // PEANUTS end
 
         String universal = "Balemuni_Apex_v2_UNIVERSAL.zip";

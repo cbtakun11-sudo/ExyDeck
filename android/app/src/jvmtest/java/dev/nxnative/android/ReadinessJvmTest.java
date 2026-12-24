@@ -119,6 +119,7 @@ public final class ReadinessJvmTest {
         check(rep.startsWith("head\nGPU: Test GPU") && rep.contains("[FAIL] Compute shared memory") && rep.contains("-- facts --\n") && rep.contains("limit.maxComputeSharedMemorySize=32768"), "report");
 
         // Game settings' state chip: the driver in a few words from the kept facts, the GPU's name from GLES's renderer string
+        check("RADV 27.0.0".equals(Readiness.driverWord(Readiness.facts("driver.id=3\ndriver.version=0x6c00000"))), "RADV's Mesa version");
         check("Qualcomm 842.44".equals(Readiness.driverWord(Readiness.facts("driver.id=8\ndriver.version=0x8034a02c"))), "Qualcomm's driver version as its build string shows it");
         check("Turnip 26.1.0".equals(Readiness.driverWord(Readiness.facts("driver.id=13\ndriver.version=0x6801000"))), "Turnip's Mesa version");
         check(Readiness.driverWord(Readiness.facts("driver.id=9\ndriver.version=0x1")) == null && Readiness.driverWord(Readiness.facts("")) == null, "another driver, or none known");

@@ -46,6 +46,7 @@ final class DriverFetch {
         {"Balemuni/Balemunis-Aurora", "Balemuni Turnip"},   // PEANUTS: Android driver releases
         {"JimVulkan/mali-panvk", "PanVK for Mali"},   // PEANUTS: Android driver releases
         {"faux123/panvk-faux123-driver-rp4pro", "PanVK faux123"},   // PEANUTS: PanVK with placed memory maps (#262)
+        {"JimVulkan/radv-xclipse", "RADV for Xclipse"},   // PEANUTS: Mesa RADV builds for Samsung Xclipse GPUs
     };
 
     private static final long MAX_ZIP = 512L << 20;
@@ -100,7 +101,9 @@ final class DriverFetch {
             for (int j = 0; j < as.length(); j++) {
                 JSONObject a = as.getJSONObject(j);
                 String n = a.optString("name", ""), url = a.optString("browser_download_url", "");
-                if (n.toLowerCase(Locale.ROOT).endsWith(".zip") && url.startsWith("https://")) out.add(new Asset(repo, tag, n, url, a.optLong("size", 0)));
+                String lo = n.toLowerCase(Locale.ROOT);
+                if ("JimVulkan/radv-xclipse".equals(repo) && (lo.contains("-wayland-") || lo.contains("-glibc-"))) continue;
+                if (lo.endsWith(".zip") && url.startsWith("https://")) out.add(new Asset(repo, tag, n, url, a.optLong("size", 0)));
             }
         }
         return out;

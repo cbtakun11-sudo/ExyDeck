@@ -118,6 +118,7 @@ public class Sheet extends AlertDialog.Builder {
         if (hasTitle) d.setTitle(title);   // the window's title, for TalkBack; Android's own title view stays hidden under the custom one
         PARTS.put(d, laid);
         d.create();
+        tintDialogList(c, d);
         buttonRow(d);
         Feel.dialog(d);   // a choice picked in the list clicks
         DialogInterface.OnKeyListener own = keys;
@@ -128,6 +129,26 @@ public class Sheet extends AlertDialog.Builder {
             return true;
         });
         return d;
+    }
+
+    /** Guarantees all single-choice, multi-choice, and item list rows in every dialog use the active Light/Dark text color. */
+    private static void tintDialogList(Context c, AlertDialog d) {
+        ListView lv = d.getListView();
+        if (lv == null) return;
+        final int ink = PUi.col(c, R.color.bn_text);
+        lv.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+            @Override public void onChildViewAdded(View parent, View child) { applyInk(child, ink); }
+            @Override public void onChildViewRemoved(View parent, View child) {}
+        });
+        for (int i = 0; i < lv.getChildCount(); i++) applyInk(lv.getChildAt(i), ink);
+    }
+
+    private static void applyInk(View v, int ink) {
+        if (v instanceof TextView) ((TextView) v).setTextColor(ink);
+        else if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) applyInk(g.getChildAt(i), ink);
+        }
     }
 
     @Override public AlertDialog show() {

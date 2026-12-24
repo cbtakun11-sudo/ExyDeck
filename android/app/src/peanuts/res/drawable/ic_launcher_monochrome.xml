@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Peanuts: the themed launcher icon at the same size as ic_launcher_foreground.xml (the peanut inset 4 %), with the variant's badge -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><inset android:drawable="@drawable/ic_banana_happy_mono" android:inset="4%" /></item>
-    <item android:drawable="@drawable/ic_launcher_badge_mono" />
-</layer-list>
+<!-- ExyDeck: clean monochrome geometric X silhouette for Android 13-17 Material You themed icons -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M31,30 L42.5,30 L52,44.5 L48,51 L31,30 Z M31,78 L48,57 L52,63.5 L42.5,78 L31,78 Z M46,54 L54,42 L58,48 L52.5,54 L58,60 L54,66 L46,54 Z M77,30 L65.5,30 L56,44.5 L60,51 L77,30 Z M77,78 L60,57 L56,63.5 L65.5,78 L77,78 Z" />
+</vector>

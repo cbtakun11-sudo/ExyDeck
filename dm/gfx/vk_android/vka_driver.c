@@ -82,6 +82,18 @@ static void ubwc_hint(void) {
     setenv("FD_DEV_FEATURES", v >= 700 ? "enable_tp_ubwc_flag_hint=1" : "enable_tp_ubwc_flag_hint=0", 0);
     snprintf(g_ubwc_note, sizeof g_ubwc_note, "Turnip on an Adreno 740 (%s), system driver V@%04d: FD_DEV_FEATURES=%s (DM_VK_TU_UBWC_HINT)", m, v, getenv("FD_DEV_FEATURES"));
 }
+// RADV Xclipse (Samsung Exynos Xclipse GPUs lack hardware BC4-BC7 decoders): JimVulkan/radv-xclipse converts BC4_UNORM to EAC by default, which introduces up to
+// 9/255 quantization error on 0-alpha masks (visible grey squares on BOTW's stamina wheel and flickering distant black speckles). Setting RADV_XCLIPSE_BC4_BC3=1 stores
+// unsigned BC4 as BC3 instead, fixing both with no measurable performance penalty. Any RADV_XCLIPSE_BC4_BC3 in the environment wins; DM_VK_RADV_BC4_BC3=0 leaves it alone.
+static void radv_xclipse_hint(void) {
+    if (getenv("RADV_XCLIPSE_BC4_BC3") || !VKA_ENV("DM_VK_RADV_BC4_BC3", 1)) {
+        snprintf(g_ubwc_note, sizeof g_ubwc_note, "RADV Xclipse: RADV_XCLIPSE_BC4_BC3 %s",
+                 getenv("RADV_XCLIPSE_BC4_BC3") ? "set by the environment, kept" : "left alone (DM_VK_RADV_BC4_BC3=0)");
+        return;
+    }
+    setenv("RADV_XCLIPSE_BC4_BC3", "1", 0);
+    snprintf(g_ubwc_note, sizeof g_ubwc_note, "RADV Xclipse: RADV_XCLIPSE_BC4_BC3=1 (BC4 as BC3; DM_VK_RADV_BC4_BC3=0 disables)");
+}
 void vka_driver_notes(void) { if (g_ubwc_note[0]) { VLOG("%s", g_ubwc_note); g_ubwc_note[0] = 0; } }   // at device creation, once the log is open
 
 static void *driver_open(void) {
@@ -108,6 +120,8 @@ static void *driver_open(void) {
         snprintf(hook, sizeof hook, "%.*s/", (int)(sl - di.dli_fname), di.dli_fname);
     }
     if (!strncmp(name, "vulkan.ad0", 10)) ubwc_hint();   // Turnip (Mesa's Adreno driver): before the driver reads FD_DEV_FEATURES at its first device
+    else if (strstr(name, "radeon") || strstr(name, "radv") || strstr(name, "xclipse") || strstr(name, "Xclipse") ||
+             strstr(dir, "RADV") || strstr(dir, "radv") || strstr(dir, "Xclipse") || strstr(dir, "xclipse")) radv_xclipse_hint();   // RADV Xclipse: before the driver reads RADV_XCLIPSE_BC4_BC3 at its first device
     void *at = dlopen("libnxadreno.so", RTLD_NOW | RTLD_LOCAL);
     open_libvulkan_fn open_vk = at ? (open_libvulkan_fn)dlsym(at, "adrenotools_open_libvulkan") : NULL;
     if (!open_vk) { VRED("DM_VK_DRIVER: libnxadreno.so not loaded (%s): the system driver is used", dlerror()); return NULL; }
